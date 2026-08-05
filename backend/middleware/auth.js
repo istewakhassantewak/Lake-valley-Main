@@ -1,5 +1,6 @@
 const { initFirebase } = require('../config/firebase');
 const User = require('../models/User');
+const fallbackStore = require('../utils/fallbackStore');
 
 async function upsertUserFromToken(decoded) {
   try {
@@ -19,8 +20,29 @@ async function upsertUserFromToken(decoded) {
     }
     return user;
   } catch (err) {
-    console.warn('MongoDB user query failed, returning in-memory user fallback:', err.message);
-    return {
+    console.warn('MongoDB user query failed, checking fallback store:', err.message);
+    const saved = fallbackStore.getUserByUid(decoded.uid);
+    if (saved) {
+      return {
+        _id: saved._id || decoded.uid,
+        firebaseUid: decoded.uid,
+        email: saved.email || decoded.email || '',
+        displayName: saved.displayName || decoded.name || decoded.email?.split('@')[0] || 'User',
+        username: saved.username || '',
+        photoURL: saved.photoURL !== undefined ? saved.photoURL : (decoded.picture || ''),
+        phone: saved.phone || '',
+        country: saved.country || '',
+        address: saved.address || '',
+        bio: saved.bio || '',
+        dateOfBirth: saved.dateOfBirth || null,
+        gender: saved.gender || '',
+        socialLinks: saved.socialLinks || {},
+        accountStatus: saved.accountStatus || 'active',
+        getProfileCompletion: () => 80,
+        toObject: function () { return this; },
+      };
+    }
+    const newUser = {
       _id: decoded.uid,
       firebaseUid: decoded.uid,
       email: decoded.email || '',
@@ -31,6 +53,8 @@ async function upsertUserFromToken(decoded) {
       getProfileCompletion: () => 80,
       toObject: function () { return this; },
     };
+    fallbackStore.saveUser(newUser);
+    return newUser;
   }
 }
 
@@ -53,12 +77,14 @@ function rejectInactiveAccount(user, res) {
 async function verifyToken(req, res, next) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
+    console.warn('[DIAGNOSTIC:auth] Token verification failed: Missing or malformed Authorization header');
     return res.status(401).json({ success: false, message: 'Authentication required' });
   }
 
   const token = header.split('Bearer ')[1];
   const firebaseAdmin = initFirebase();
   if (!firebaseAdmin) {
+    console.error('[DIAGNOSTIC:auth] Token verification failed: Firebase Admin SDK not initialized');
     return res.status(503).json({ success: false, message: 'Auth service not configured' });
   }
 
@@ -66,13 +92,26 @@ async function verifyToken(req, res, next) {
     const decoded = await firebaseAdmin.auth().verifyIdToken(token);
     req.firebaseUser = decoded;
 
+    console.log('[DIAGNOSTIC:auth] Firebase token verified successfully:', JSON.stringify({
+      uid: decoded.uid,
+      email: decoded.email,
+      email_verified: decoded.email_verified,
+      iss: decoded.iss,
+      aud: decoded.aud,
+      auth_time: decoded.auth_time,
+    }));
+
     const user = await upsertUserFromToken(decoded);
     if (rejectInactiveAccount(user, res)) return;
 
     req.user = user;
     next();
   } catch (err) {
-    console.error('Token verification failed:', err.message);
+    console.error('[DIAGNOSTIC:auth] Token verification failed:', {
+      message: err.message,
+      code: err.code,
+      stack: err.stack,
+    });
     return res.status(401).json({ success: false, message: 'Invalid or expired token' });
   }
 }

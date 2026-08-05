@@ -187,7 +187,7 @@ function ProfileContent() {
         }
       }
 
-      const updatedUser = data.user || data;
+      const updatedUser = data?.data?.user || data?.user || data;
       setProfile(updatedUser);
       setForm(updatedUser);
       if (updateAuthUser) updateAuthUser({ displayName: updatedUser.displayName, photoURL: updatedUser.photoURL });
@@ -207,7 +207,7 @@ function ProfileContent() {
     try {
       const url = await uploadProfileImage(file);
       const res = await updateProfile({ photoURL: url });
-      const updatedUser = res?.user || res || {};
+      const updatedUser = res?.data?.user || res?.user || res || {};
       const newPhoto = updatedUser.photoURL || url;
       setProfile((p) => ({ ...p, photoURL: newPhoto }));
       setForm((f) => ({ ...f, photoURL: newPhoto }));

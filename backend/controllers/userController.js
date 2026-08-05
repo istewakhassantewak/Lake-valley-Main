@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const { sanitizeString, isValidPhone, pickFields } = require('../utils/validate');
 const { success, error } = require('../utils/apiResponse');
+const fallbackStore = require('../utils/fallbackStore');
 
 const PROFILE_FIELDS = [
   'displayName',
@@ -55,7 +56,9 @@ exports.syncUser = async (req, res) => {
     const updates = { lastLoginAt: new Date() };
     if (displayName) updates.displayName = sanitizeString(displayName, 100);
     if (phone) updates.phone = sanitizeString(phone, 30);
-    if (photoURL !== undefined) updates.photoURL = sanitizeString(photoURL, 2000000);
+    if (photoURL !== undefined && photoURL !== '') {
+      updates.photoURL = typeof photoURL === 'string' ? photoURL.slice(0, 10000000) : photoURL;
+    }
 
     let user = null;
     try {
@@ -69,12 +72,15 @@ exports.syncUser = async (req, res) => {
     }
 
     if (!user) {
+      const saved = fallbackStore.getUserByUid(req.firebaseUser.uid);
       user = {
         _id: req.firebaseUser.uid,
         firebaseUid: req.firebaseUser.uid,
         email: req.firebaseUser.email || '',
-        displayName: req.firebaseUser.name || displayName || 'User',
-        photoURL: photoURL || req.firebaseUser.picture || '',
+        displayName: saved?.displayName || req.firebaseUser.name || displayName || 'User',
+        photoURL: saved?.photoURL !== undefined ? saved.photoURL : (photoURL || req.firebaseUser.picture || ''),
+        country: saved?.country || '',
+        phone: saved?.phone || phone || '',
         provider: req.firebaseUser.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
         accountStatus: 'active',
         getProfileCompletion: () => 80,
@@ -82,7 +88,10 @@ exports.syncUser = async (req, res) => {
       };
     }
 
-    return success(res, { message: 'User synced', user: formatUserResponse(user) });
+    const formatted = formatUserResponse(user);
+    fallbackStore.saveUser(formatted);
+
+    return success(res, { message: 'User synced', user: formatted });
   } catch (err) {
     return error(res, 'Failed to sync user', 500, err.message);
   }
@@ -93,6 +102,22 @@ exports.getProfile = async (req, res) => {
 };
 
 exports.updateProfile = async (req, res) => {
+  const diagnosticId = `prof_update_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  console.log(`[DIAGNOSTIC:${diagnosticId}] Profile update request started`);
+  console.log(`[DIAGNOSTIC:${diagnosticId}] Firebase token payload:`, JSON.stringify({
+    uid: req.firebaseUser?.uid,
+    email: req.firebaseUser?.email,
+    provider: req.firebaseUser?.firebase?.sign_in_provider,
+    authTime: req.firebaseUser?.auth_time,
+  }));
+  console.log(`[DIAGNOSTIC:${diagnosticId}] Auth user context:`, JSON.stringify({
+    _id: req.user?._id,
+    firebaseUid: req.user?.firebaseUid,
+    email: req.user?.email,
+    accountStatus: req.user?.accountStatus,
+  }));
+  console.log(`[DIAGNOSTIC:${diagnosticId}] Raw req.body keys:`, Object.keys(req.body || {}));
+
   try {
     const raw = pickFields(req.body, PROFILE_FIELDS);
     const updates = {};
@@ -103,6 +128,7 @@ exports.updateProfile = async (req, res) => {
       const username = sanitizeString(raw.username, 30).toLowerCase().replace(/[^a-z0-9_]/g, '');
       if (username) {
         if (username.length < 3) {
+          console.warn(`[DIAGNOSTIC:${diagnosticId}] Validation failed: Username too short (<3 chars)`);
           return error(res, 'Username must be at least 3 characters', 400);
         }
         updates.username = username;
@@ -110,11 +136,16 @@ exports.updateProfile = async (req, res) => {
         unsets.username = 1;
       }
     }
-    if (raw.photoURL !== undefined) updates.photoURL = sanitizeString(raw.photoURL, 2000000);
-    if (raw.bannerURL !== undefined) updates.bannerURL = sanitizeString(raw.bannerURL, 2000000);
+    if (raw.photoURL !== undefined) {
+      updates.photoURL = typeof raw.photoURL === 'string' ? raw.photoURL.slice(0, 10000000) : '';
+    }
+    if (raw.bannerURL !== undefined) {
+      updates.bannerURL = typeof raw.bannerURL === 'string' ? raw.bannerURL.slice(0, 10000000) : '';
+    }
     if (raw.phone !== undefined) {
       const phone = sanitizeString(raw.phone, 30);
       if (phone && !isValidPhone(phone)) {
+        console.warn(`[DIAGNOSTIC:${diagnosticId}] Validation failed: Invalid phone format '${phone}'`);
         return error(res, 'Invalid phone number format', 400);
       }
       updates.phone = phone;
@@ -134,7 +165,7 @@ exports.updateProfile = async (req, res) => {
     if (raw.country !== undefined) updates.country = sanitizeString(raw.country, 100);
     if (raw.address !== undefined) updates.address = sanitizeString(raw.address, 300);
     if (raw.bio !== undefined) updates.bio = sanitizeString(raw.bio, 500);
-    if (raw.socialLinks !== undefined && typeof raw.socialLinks === 'object') {
+    if (raw.socialLinks !== undefined && typeof raw.socialLinks === 'object' && raw.socialLinks !== null) {
       updates.socialLinks = {
         facebook: sanitizeString(raw.socialLinks?.facebook || '', 200),
         twitter: sanitizeString(raw.socialLinks?.twitter || '', 200),
@@ -142,6 +173,13 @@ exports.updateProfile = async (req, res) => {
         instagram: sanitizeString(raw.socialLinks?.instagram || '', 200),
       };
     }
+
+    console.log(`[DIAGNOSTIC:${diagnosticId}] Prepared updates:`, JSON.stringify({
+      ...updates,
+      photoURL: updates.photoURL ? `[string len ${updates.photoURL.length}]` : undefined,
+      bannerURL: updates.bannerURL ? `[string len ${updates.bannerURL.length}]` : undefined,
+    }));
+    console.log(`[DIAGNOSTIC:${diagnosticId}] Prepared unsets:`, JSON.stringify(unsets));
 
     const mongoose = require('mongoose');
     let updatedUser = null;
@@ -152,12 +190,19 @@ exports.updateProfile = async (req, res) => {
 
     if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
       try {
+        console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findByIdAndUpdate for _id: ${req.user._id}`);
         updatedUser = await User.findByIdAndUpdate(req.user._id, mongoOp, {
           new: true,
           runValidators: true,
         });
+        console.log(`[DIAGNOSTIC:${diagnosticId}] findByIdAndUpdate result:`, updatedUser ? 'SUCCESS' : 'NO_DOC_FOUND');
       } catch (dbErr) {
-        console.warn('findByIdAndUpdate error:', dbErr.message);
+        console.warn(`[DIAGNOSTIC:${diagnosticId}] findByIdAndUpdate error:`, {
+          name: dbErr.name,
+          message: dbErr.message,
+          code: dbErr.code,
+          validationErrors: dbErr.errors ? Object.keys(dbErr.errors).map(k => ({ field: k, kind: dbErr.errors[k].kind, message: dbErr.errors[k].message })) : null,
+        });
         if (dbErr.code === 11000) {
           return error(res, 'Username already taken', 409);
         }
@@ -167,13 +212,20 @@ exports.updateProfile = async (req, res) => {
     if (!updatedUser && (req.user?.firebaseUid || req.firebaseUser?.uid)) {
       const uid = req.user?.firebaseUid || req.firebaseUser?.uid;
       try {
+        console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findOneAndUpdate for firebaseUid: ${uid}`);
         updatedUser = await User.findOneAndUpdate(
           { firebaseUid: uid },
           mongoOp,
-          { new: true, upsert: true }
+          { new: true, upsert: true, runValidators: true }
         );
+        console.log(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate result:`, updatedUser ? 'SUCCESS' : 'FAILED');
       } catch (dbErr) {
-        console.warn('findOneAndUpdate error:', dbErr.message);
+        console.warn(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate error:`, {
+          name: dbErr.name,
+          message: dbErr.message,
+          code: dbErr.code,
+          validationErrors: dbErr.errors ? Object.keys(dbErr.errors).map(k => ({ field: k, kind: dbErr.errors[k].kind, message: dbErr.errors[k].message })) : null,
+        });
         if (dbErr.code === 11000) {
           return error(res, 'Username already taken', 409);
         }
@@ -181,14 +233,25 @@ exports.updateProfile = async (req, res) => {
     }
 
     if (!updatedUser) {
+      console.log(`[DIAGNOSTIC:${diagnosticId}] No Mongo document updated, applying in-memory fallback merge`);
       const baseUser = typeof req.user?.toObject === 'function' ? req.user.toObject() : { ...req.user };
       updatedUser = { ...baseUser, ...updates };
       if (unsets.username) delete updatedUser.username;
     }
 
-    return success(res, { message: 'Profile updated', user: formatUserResponse(updatedUser) });
+    const formatted = formatUserResponse(updatedUser);
+    fallbackStore.saveUser(formatted);
+
+    console.log(`[DIAGNOSTIC:${diagnosticId}] Profile updated successfully for UID: ${formatted.firebaseUid || formatted._id}`);
+    return success(res, { message: 'Profile updated', user: formatted });
   } catch (err) {
-    console.error('updateProfile error:', err);
+    console.error(`[DIAGNOSTIC:${diagnosticId}] Fatal updateProfile exception:`, {
+      name: err.name,
+      message: err.message,
+      code: err.code,
+      stack: err.stack,
+      validationErrors: err.errors ? Object.keys(err.errors).map(k => ({ field: k, message: err.errors[k].message })) : null,
+    });
     if (err.code === 11000) {
       return error(res, 'Username already taken', 409);
     }

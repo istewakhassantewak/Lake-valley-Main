@@ -1,7 +1,7 @@
 /** Input validation and sanitization helpers */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_RE = /^\+?[\d\s()#-]{6,25}$/;
+const PHONE_RE = /^\+?[\d\s()#.-]{3,30}$/;
 
 function sanitizeString(value, maxLen = 500) {
   if (typeof value !== 'string') return '';

@@ -26,8 +26,28 @@ exports.createBooking = async (req, res) => {
 
     // Process International Investment Estimator details if present
     let estimatorDetails = null;
-    const est = req.body.estimatorDetails || req.body;
-    if (est && (est.katha || est.totalPriceUSD || est.formattedTotal)) {
+    let est = req.body.estimatorDetails;
+    if (typeof est === 'string') {
+      try {
+        est = JSON.parse(est);
+      } catch {
+        est = null;
+      }
+    }
+    if (!est || typeof est !== 'object') {
+      est = req.body;
+    }
+
+    const hasEstimatorKeys =
+      est &&
+      (est.katha !== undefined ||
+        est.totalPriceUSD !== undefined ||
+        est.formattedTotal ||
+        est.monthlyInstallmentUSD !== undefined ||
+        est.downPaymentPercent !== undefined ||
+        est.months !== undefined);
+
+    if (hasEstimatorKeys && (est.katha || est.totalPriceUSD || est.formattedTotal || est.monthlyInstallmentUSD || est.downPaymentPercent || est.months)) {
       estimatorDetails = {
         katha: Number(est.katha) || 0,
         downPaymentPercent: Number(est.downPaymentPercent) || 0,
@@ -52,18 +72,18 @@ exports.createBooking = async (req, res) => {
       estimatorDetails,
     };
 
-    if (req.user) {
-      if (req.user.firebaseUid) {
-        bookingData.userFirebaseUid = req.user.firebaseUid;
-      } else if (req.firebaseUser?.uid) {
-        bookingData.userFirebaseUid = req.firebaseUser.uid;
-      } else if (typeof req.user._id === 'string' && req.user._id) {
-        bookingData.userFirebaseUid = req.user._id;
-      }
+    // Attach current user's Firebase UID and MongoDB User ID if available
+    const userFirebaseUid =
+      req.firebaseUser?.uid ||
+      req.user?.firebaseUid ||
+      (typeof req.user?._id === 'string' ? req.user._id : '');
 
-      if (req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
-        bookingData.userId = req.user._id;
-      }
+    if (userFirebaseUid) {
+      bookingData.userFirebaseUid = userFirebaseUid;
+    }
+
+    if (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+      bookingData.userId = req.user._id;
     }
 
     let booking;

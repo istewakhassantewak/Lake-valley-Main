@@ -96,6 +96,37 @@ function getUserBookings(query) {
   });
 }
 
+const USERS_FILE = path.join(__dirname, '..', 'data', 'users.json');
+
+function saveUser(userData) {
+  if (!userData) return null;
+  const users = readJson(USERS_FILE);
+  const uid = userData.firebaseUid || userData._id || userData.id;
+  if (!uid) return userData;
+
+  const idx = users.findIndex((u) => u.firebaseUid === uid || u._id === uid || u.id === uid);
+  const updated = {
+    ...(idx >= 0 ? users[idx] : {}),
+    ...userData,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (idx >= 0) {
+    users[idx] = updated;
+  } else {
+    users.unshift(updated);
+  }
+
+  writeJson(USERS_FILE, users);
+  return updated;
+}
+
+function getUserByUid(uid) {
+  if (!uid) return null;
+  const users = readJson(USERS_FILE);
+  return users.find((u) => u.firebaseUid === uid || u._id === uid || u.id === uid) || null;
+}
+
 module.exports = {
   addContactMessage,
   getContactMessages,
@@ -103,4 +134,6 @@ module.exports = {
   addBooking,
   getBookings,
   getUserBookings,
+  saveUser,
+  getUserByUid,
 };
