@@ -1,4 +1,4 @@
-import { apiPost, apiGet, apiPut, apiDelete } from './client';
+import { apiPost, apiGet, apiPut, apiPatch, apiDelete } from './client';
 
 export function syncUser(data) {
   return apiPost('/users/sync', data, { auth: true });

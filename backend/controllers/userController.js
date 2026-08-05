@@ -95,12 +95,16 @@ exports.updateProfile = async (req, res) => {
       };
     }
 
-    const user = await User.findByIdAndUpdate(req.user._id, updates, {
-      new: true,
-      runValidators: true,
-    });
-
-    return success(res, { message: 'Profile updated', user: formatUserResponse(user) });
+    if (req.user._id) {
+      const user = await User.findByIdAndUpdate(req.user._id, updates, {
+        new: true,
+        runValidators: true,
+      });
+      return success(res, { message: 'Profile updated', user: formatUserResponse(user) });
+    } else {
+      Object.assign(req.user, updates);
+      return success(res, { message: 'Profile updated', user: formatUserResponse(req.user) });
+    }
   } catch (err) {
     if (err.code === 11000) {
       return error(res, 'Username already taken', 409);
@@ -111,27 +115,37 @@ exports.updateProfile = async (req, res) => {
 
 exports.getMyBookings = async (req, res) => {
   try {
-    const Booking = require('../models/Booking');
+    const fallbackStore = require('../utils/fallbackStore');
+    const userIdStr = req.user._id ? req.user._id.toString() : req.user.firebaseUid;
     const { status, search } = req.query;
-    const filter = { userId: req.user._id };
 
-    if (status === 'upcoming') {
-      filter.status = { $in: ['new', 'contacted', 'site_visit_scheduled'] };
-    } else if (status === 'completed') {
-      filter.status = 'closed';
-    } else if (status === 'cancelled') {
-      filter.status = 'cancelled';
-    } else if (status && status !== 'all') {
-      filter.status = status;
+    let bookings = [];
+    if (req.user._id) {
+      try {
+        const Booking = require('../models/Booking');
+        const filter = { userId: req.user._id };
+        if (status === 'upcoming') {
+          filter.status = { $in: ['new', 'contacted', 'site_visit_scheduled'] };
+        } else if (status === 'completed') {
+          filter.status = 'closed';
+        } else if (status === 'cancelled') {
+          filter.status = 'cancelled';
+        } else if (status && status !== 'all') {
+          filter.status = status;
+        }
+        bookings = await Booking.find(filter).sort({ createdAt: -1 });
+      } catch {
+        bookings = fallbackStore.getUserBookings(userIdStr);
+      }
+    } else {
+      bookings = fallbackStore.getUserBookings(userIdStr);
     }
-
-    let bookings = await Booking.find(filter).sort({ createdAt: -1 });
 
     if (search) {
       const q = search.toLowerCase();
       bookings = bookings.filter(
         (b) =>
-          b.project.toLowerCase().includes(q) ||
+          (b.project && b.project.toLowerCase().includes(q)) ||
           (b.bookingId && b.bookingId.toLowerCase().includes(q)) ||
           (b.plotSize && b.plotSize.toLowerCase().includes(q))
       );
@@ -145,15 +159,19 @@ exports.getMyBookings = async (req, res) => {
 
 exports.deleteAccount = async (req, res) => {
   try {
-    await User.findByIdAndUpdate(req.user._id, {
-      accountStatus: 'deleted',
-      displayName: 'Deleted User',
-      bio: '',
-      phone: '',
-      address: '',
-      photoURL: '',
-      bannerURL: '',
-    });
+    if (req.user._id) {
+      await User.findByIdAndUpdate(req.user._id, {
+        accountStatus: 'deleted',
+        displayName: 'Deleted User',
+        bio: '',
+        phone: '',
+        address: '',
+        photoURL: '',
+        bannerURL: '',
+      });
+    } else {
+      req.user.accountStatus = 'deleted';
+    }
     return success(res, { message: 'Account marked for deletion' });
   } catch (err) {
     return error(res, 'Failed to delete account', 500, err.message);

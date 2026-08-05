@@ -12,6 +12,7 @@ import {
   updatePassword,
   reauthenticateWithCredential,
   EmailAuthProvider,
+  linkWithCredential,
 } from 'firebase/auth';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
@@ -116,6 +117,21 @@ export async function uploadBannerImage(file) {
   const storageRef = ref(storage, `banners/${user.uid}/${Date.now()}.${ext}`);
   await uploadBytes(storageRef, file, { contentType: file.type });
   return getDownloadURL(storageRef);
+}
+
+export async function linkPasswordAccount(newPassword) {
+  const user = auth.currentUser;
+  if (!user || !user.email) throw new Error('Not authenticated or email missing.');
+  const credential = EmailAuthProvider.credential(user.email, newPassword);
+  const result = await linkWithCredential(user, credential);
+  return result.user;
+}
+
+export async function removeProfileImage() {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Not authenticated');
+  await updateProfile(user, { photoURL: '' });
+  return true;
 }
 
 export { onAuthStateChanged };

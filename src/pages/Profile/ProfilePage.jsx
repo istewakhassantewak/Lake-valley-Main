@@ -29,6 +29,8 @@ import {
   uploadProfileImage,
   uploadBannerImage,
   changePassword,
+  removeProfileImage,
+  linkPasswordAccount,
   logOut as firebaseLogOut,
 } from '../../firebase';
 import Button from '../../components/Shared/Button';
@@ -76,6 +78,10 @@ function ProfileContent() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
+
+  const [linkPasswordVal, setLinkPasswordVal] = useState('');
+  const [linkPasswordConfirm, setLinkPasswordConfirm] = useState('');
+  const [linking, setLinking] = useState(false);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -210,6 +216,42 @@ function ProfileContent() {
     }
   };
 
+  const handleRemovePhoto = async () => {
+    try {
+      await removeProfileImage();
+      await updateProfile({ photoURL: '' });
+      setProfile((p) => ({ ...p, photoURL: '' }));
+      toast.success('Custom profile picture removed');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleLinkPassword = async (e) => {
+    e.preventDefault();
+    const check = validatePassword(linkPasswordVal);
+    if (!check.valid) {
+      toast.error(getPasswordValidationMessage(linkPasswordVal));
+      return;
+    }
+    if (linkPasswordVal !== linkPasswordConfirm) {
+      toast.error('Passwords do not match');
+      return;
+    }
+    setLinking(true);
+    try {
+      await linkPasswordAccount(linkPasswordVal);
+      toast.success('Password linked successfully! You can now sign in using Email/Password or Google.');
+      setLinkPasswordVal('');
+      setLinkPasswordConfirm('');
+      loadProfile();
+    } catch (err) {
+      toast.error(err.message || 'Failed to set password');
+    } finally {
+      setLinking(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     if (!window.confirm('Are you sure? This will deactivate your account.')) return;
     try {
@@ -263,10 +305,10 @@ function ProfileContent() {
           <div className="px-6 pb-6 -mt-12">
             <div className="flex flex-col sm:flex-row sm:items-end gap-4">
               <div className="relative">
-                {profile?.photoURL ? (
+                {profile?.photoURL || authUser?.photoURL ? (
                   <img
-                    src={profile.photoURL}
-                    alt={`${profile.displayName || 'User'} profile`}
+                    src={profile?.photoURL || authUser?.photoURL}
+                    alt={`${profile?.displayName || 'User'} profile`}
                     className="w-24 h-24 rounded-full object-cover border-4 border-white dark:border-deep-green/20 shadow-lg"
                   />
                 ) : (
@@ -274,14 +316,27 @@ function ProfileContent() {
                     <User size={36} className="text-emerald-brand" />
                   </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="absolute bottom-0 right-0 p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors"
-                  aria-label="Upload profile picture"
-                >
-                  <Camera size={14} />
-                </button>
+                <div className="absolute bottom-0 right-0 flex gap-1">
+                  {profile?.photoURL && (
+                    <button
+                      type="button"
+                      onClick={handleRemovePhoto}
+                      className="p-1.5 rounded-full bg-red-500 text-white shadow-lg hover:bg-red-600 transition-colors"
+                      title="Remove custom photo"
+                      aria-label="Remove custom profile picture"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors"
+                    aria-label="Upload profile picture"
+                  >
+                    <Camera size={14} />
+                  </button>
+                </div>
                 <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handlePhotoUpload} />
               </div>
               <div className="flex-1">
@@ -594,17 +649,40 @@ function ProfileContent() {
           {activeTab === 'settings' && (
             <div className="space-y-8">
               <div>
-                <h3 className="text-lg font-semibold text-deep-green dark:text-white mb-4 flex items-center gap-2">
-                  <Shield size={20} /> Change Password
+                <h3 className="text-lg font-semibold text-deep-green dark:text-white mb-2 flex items-center gap-2">
+                  <Shield size={20} /> Security & Passwords
                 </h3>
-                <form onSubmit={handleChangePassword} className="max-w-md space-y-4">
-                  <PasswordInput id="current-pw" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Current password" required autoComplete="current-password" />
-                  <PasswordInput id="new-pw" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
-                  <PasswordInput id="confirm-pw" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="Confirm new password" required autoComplete="new-password" />
-                  <Button type="submit" variant="primary" size="sm" disabled={passwordLoading}>
-                    {passwordLoading ? 'Updating…' : 'Update Password'}
-                  </Button>
-                </form>
+                <p className="text-xs text-slate-500 mb-4">
+                  Account Provider: <span className="font-semibold text-emerald-brand capitalize">{profile?.provider || 'Email'}</span>
+                </p>
+
+                <div className="grid md:grid-cols-2 gap-8">
+                  <div className="p-5 rounded-2xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
+                    <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-3">Change Existing Password</h4>
+                    <form onSubmit={handleChangePassword} className="space-y-4">
+                      <PasswordInput id="current-pw" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Current password" required autoComplete="current-password" />
+                      <PasswordInput id="new-pw" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
+                      <PasswordInput id="confirm-pw" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="Confirm new password" required autoComplete="new-password" />
+                      <Button type="submit" variant="primary" size="sm" disabled={passwordLoading}>
+                        {passwordLoading ? 'Updating…' : 'Update Password'}
+                      </Button>
+                    </form>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
+                    <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-1">Set Password (Link Account)</h4>
+                    <p className="text-xs text-slate-500 mb-3">
+                      If you registered using Google, set a password to enable Email/Password sign-in.
+                    </p>
+                    <form onSubmit={handleLinkPassword} className="space-y-4">
+                      <PasswordInput id="link-pw" value={linkPasswordVal} onChange={(e) => setLinkPasswordVal(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
+                      <PasswordInput id="link-pw-confirm" value={linkPasswordConfirm} onChange={(e) => setLinkPasswordConfirm(e.target.value)} placeholder="Confirm password" required autoComplete="new-password" />
+                      <Button type="submit" variant="outline" size="sm" disabled={linking}>
+                        {linking ? 'Linking…' : 'Set Password'}
+                      </Button>
+                    </form>
+                  </div>
+                </div>
               </div>
 
               <div className="border-t border-slate-200 dark:border-slate-700 pt-6">
