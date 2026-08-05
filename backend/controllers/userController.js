@@ -96,6 +96,7 @@ exports.updateProfile = async (req, res) => {
   try {
     const raw = pickFields(req.body, PROFILE_FIELDS);
     const updates = {};
+    const unsets = {};
 
     if (raw.displayName !== undefined) updates.displayName = sanitizeString(raw.displayName, 100);
     if (raw.username !== undefined) {
@@ -105,8 +106,9 @@ exports.updateProfile = async (req, res) => {
           return error(res, 'Username must be at least 3 characters', 400);
         }
         updates.username = username;
+      } else {
+        unsets.username = 1;
       }
-      // If username is empty string, do not set empty string in updates to prevent duplicate key index error
     }
     if (raw.photoURL !== undefined) updates.photoURL = sanitizeString(raw.photoURL, 2000000);
     if (raw.bannerURL !== undefined) updates.bannerURL = sanitizeString(raw.bannerURL, 2000000);
@@ -118,7 +120,12 @@ exports.updateProfile = async (req, res) => {
       updates.phone = phone;
     }
     if (raw.dateOfBirth !== undefined) {
-      updates.dateOfBirth = raw.dateOfBirth ? new Date(raw.dateOfBirth) : null;
+      if (!raw.dateOfBirth) {
+        updates.dateOfBirth = null;
+      } else {
+        const d = new Date(raw.dateOfBirth);
+        updates.dateOfBirth = isNaN(d.getTime()) ? null : d;
+      }
     }
     if (raw.gender !== undefined) {
       const allowed = ['male', 'female', 'other', 'prefer_not_to_say', ''];
@@ -139,14 +146,21 @@ exports.updateProfile = async (req, res) => {
     const mongoose = require('mongoose');
     let updatedUser = null;
 
+    const mongoOp = {};
+    if (Object.keys(updates).length > 0) mongoOp.$set = updates;
+    if (Object.keys(unsets).length > 0) mongoOp.$unset = unsets;
+
     if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
       try {
-        updatedUser = await User.findByIdAndUpdate(req.user._id, { $set: updates }, {
+        updatedUser = await User.findByIdAndUpdate(req.user._id, mongoOp, {
           new: true,
           runValidators: true,
         });
       } catch (dbErr) {
         console.warn('findByIdAndUpdate error:', dbErr.message);
+        if (dbErr.code === 11000) {
+          return error(res, 'Username already taken', 409);
+        }
       }
     }
 
@@ -155,16 +169,21 @@ exports.updateProfile = async (req, res) => {
       try {
         updatedUser = await User.findOneAndUpdate(
           { firebaseUid: uid },
-          { $set: updates },
+          mongoOp,
           { new: true, upsert: true }
         );
       } catch (dbErr) {
         console.warn('findOneAndUpdate error:', dbErr.message);
+        if (dbErr.code === 11000) {
+          return error(res, 'Username already taken', 409);
+        }
       }
     }
 
     if (!updatedUser) {
-      updatedUser = { ...req.user, ...updates };
+      const baseUser = typeof req.user?.toObject === 'function' ? req.user.toObject() : { ...req.user };
+      updatedUser = { ...baseUser, ...updates };
+      if (unsets.username) delete updatedUser.username;
     }
 
     return success(res, { message: 'Profile updated', user: formatUserResponse(updatedUser) });

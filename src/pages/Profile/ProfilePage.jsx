@@ -522,7 +522,17 @@ function ProfileContent() {
                       <label className="block text-xs font-medium text-slate-500 mb-1">{label}</label>
                       <input
                         type={type}
-                        value={form[key] ? (key === 'dateOfBirth' ? form[key].slice(0, 10) : form[key]) : ''}
+                        value={
+                          form[key]
+                            ? key === 'dateOfBirth'
+                              ? typeof form[key] === 'string'
+                                ? form[key].slice(0, 10)
+                                : form[key] instanceof Date && !isNaN(form[key].getTime())
+                                ? form[key].toISOString().slice(0, 10)
+                                : ''
+                              : form[key]
+                            : ''
+                        }
                         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                         className={inputClass}
                       />
