@@ -7,6 +7,7 @@ import { useScrolledPast } from '../../hooks/useScrollPosition';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../Shared/Button';
 import DarkModeToggle from '../Shared/DarkModeToggle';
+import CurrencySelector from '../Shared/CurrencySelector';
 import { cn } from '../../utils/helpers';
 
 /**
@@ -70,6 +71,7 @@ export default function Navbar() {
 
           {/* Desktop Actions */}
           <div className="hidden lg:flex items-center gap-3">
+            <CurrencySelector isDark={navTransparent} />
             <DarkModeToggle />
             {user ? (
               <Link to="/profile">
@@ -79,11 +81,13 @@ export default function Navbar() {
                 </Button>
               </Link>
             ) : (
-              <Link to="/login">
-                <Button variant={navTransparent ? 'gold' : 'outline'} size="sm">
-                  Sign In
-                </Button>
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link to="/login">
+                  <Button variant={navTransparent ? 'gold' : 'outline'} size="sm">
+                    Sign In
+                  </Button>
+                </Link>
+              </div>
             )}
             <Link to="/contact#booking">
               <Button variant={navTransparent ? 'gold' : 'primary'} size="sm">
@@ -94,6 +98,7 @@ export default function Navbar() {
 
           {/* Mobile Toggle */}
           <div className="flex lg:hidden items-center gap-2">
+            <CurrencySelector isDark={navTransparent} />
             <DarkModeToggle />
             <button
               onClick={() => setMobileOpen(!mobileOpen)}

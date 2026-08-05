@@ -1,16 +1,18 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Check, Tag } from 'lucide-react';
 import { projects } from '../../data/projects';
 import SectionHeading from '../Shared/SectionHeading';
 import ScrollReveal from '../Shared/ScrollReveal';
 import { LazyImage } from '../Shared/Lightbox';
+import { useCurrency } from '../../context/CurrencyContext';
 
 /**
  * Featured projects grid for homepage
  */
 export default function ProjectsSection({ limit = 5, showAll = false }) {
   const displayProjects = showAll ? projects : projects.slice(0, limit);
+  const { formatPrice } = useCurrency();
 
   return (
     <section id="projects" className="section-padding">
@@ -41,6 +43,12 @@ export default function ProjectsSection({ limit = 5, showAll = false }) {
                   <span className="absolute top-4 left-4 px-3 py-1 rounded-full bg-gold/90 text-deep-green-dark text-xs font-semibold">
                     {project.tagline}
                   </span>
+                  {project.stats?.startingPriceUSD && (
+                    <span className="absolute bottom-4 right-4 px-3 py-1 rounded-xl bg-deep-green-dark/85 backdrop-blur text-white text-xs font-bold border border-gold/30 flex items-center gap-1.5 shadow-lg">
+                      <Tag size={12} className="text-gold" />
+                      From {formatPrice(project.stats.startingPriceUSD)}
+                    </span>
+                  )}
                 </div>
 
                 {/* Content */}

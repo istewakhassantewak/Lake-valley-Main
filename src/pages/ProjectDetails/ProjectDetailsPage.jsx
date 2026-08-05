@@ -8,7 +8,9 @@ import Amenities from '../../components/Features/Amenities';
 import ContactCTA from '../../components/CTA/ContactCTA';
 import BookingForm from '../../components/Booking/BookingForm';
 import GoogleMap from '../../components/Shared/GoogleMap';
+import PlotCalculator from '../../components/Shared/PlotCalculator';
 import { LazyImage } from '../../components/Shared/Lightbox';
+import { useCurrency } from '../../context/CurrencyContext';
 
 /**
  * Individual project detail page
@@ -16,6 +18,7 @@ import { LazyImage } from '../../components/Shared/Lightbox';
 export default function ProjectDetailsPage() {
   const { slug } = useParams();
   const project = getProjectBySlug(slug);
+  const { formatPrice } = useCurrency();
 
   if (!project) return <Navigate to="/projects" replace />;
 
@@ -46,13 +49,27 @@ export default function ProjectDetailsPage() {
             <p className="text-white/80 max-w-2xl text-lg">{project.shortDescription}</p>
 
             {/* Quick stats */}
-            <div className="flex flex-wrap gap-6 mt-8">
-              {Object.entries(project.stats).map(([key, value]) => (
-                <div key={key} className="glass-dark rounded-2xl px-5 py-3">
-                  <p className="text-white font-bold">{value}</p>
-                  <p className="text-white/50 text-xs capitalize">{key.replace(/([A-Z])/g, ' $1')}</p>
+            <div className="flex flex-wrap gap-4 md:gap-6 mt-8">
+              <div className="glass-dark rounded-2xl px-5 py-3 border border-white/10">
+                <p className="text-white font-bold">{project.stats?.area || '300 Acres'}</p>
+                <p className="text-white/50 text-xs">Total Area</p>
+              </div>
+              <div className="glass-dark rounded-2xl px-5 py-3 border border-white/10">
+                <p className="text-white font-bold">{project.stats?.plots || '1000+'}</p>
+                <p className="text-white/50 text-xs">Total Units</p>
+              </div>
+              {project.stats?.startingPriceUSD && (
+                <div className="glass-dark rounded-2xl px-5 py-3 border border-gold/30">
+                  <p className="text-gold font-bold">{formatPrice(project.stats.startingPriceUSD)}</p>
+                  <p className="text-white/50 text-xs">Starting Price</p>
                 </div>
-              ))}
+              )}
+              {project.stats?.pricePerKathaUSD && (
+                <div className="glass-dark rounded-2xl px-5 py-3 border border-emerald-brand/30">
+                  <p className="text-emerald-300 font-bold">{formatPrice(project.stats.pricePerKathaUSD)} / Katha</p>
+                  <p className="text-white/50 text-xs">Plot Rate</p>
+                </div>
+              )}
             </div>
           </ScrollReveal>
         </div>
@@ -115,6 +132,16 @@ export default function ProjectDetailsPage() {
               alt={`${project.title} master plan`}
               className="rounded-3xl shadow-premium w-full h-72 md:h-96 object-cover"
             />
+          </ScrollReveal>
+        </div>
+      </section>
+
+      {/* Plot Calculator */}
+      <section className="section-padding pt-0">
+        <div className="max-w-7xl mx-auto">
+          <SectionHeading badge="Calculator" title="Estimate Your Investment" subtitle="Flexible financing terms for global buyers and investors." />
+          <ScrollReveal>
+            <PlotCalculator />
           </ScrollReveal>
         </div>
       </section>
