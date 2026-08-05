@@ -177,8 +177,12 @@ export async function linkPasswordAccount(newPassword) {
 
 export async function removeProfileImage() {
   const user = auth.currentUser;
-  if (!user) throw new Error('Not authenticated');
-  await updateProfile(user, { photoURL: '' });
+  if (!user) return true;
+  try {
+    await updateProfile(user, { photoURL: '' });
+  } catch (err) {
+    console.warn('Firebase Auth remove photoURL warning:', err);
+  }
   return true;
 }
 

@@ -17,11 +17,34 @@ const PROFILE_FIELDS = [
 ];
 
 function formatUserResponse(user) {
-  const obj = user.toObject ? user.toObject() : user;
+  if (!user) return {};
+  const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+  let completion = 0;
+  try {
+    if (typeof user.getProfileCompletion === 'function') {
+      completion = user.getProfileCompletion();
+    } else {
+      const fields = [
+        obj.displayName,
+        obj.username,
+        obj.photoURL,
+        obj.phone,
+        obj.dateOfBirth,
+        obj.gender,
+        obj.country,
+        obj.address,
+        obj.bio,
+      ];
+      const filled = fields.filter((f) => f && String(f).trim()).length;
+      completion = Math.round((filled / fields.length) * 100);
+    }
+  } catch {
+    completion = 60;
+  }
   return {
     ...obj,
-    profileCompletion: user.getProfileCompletion ? user.getProfileCompletion() : 0,
-    memberSince: obj.createdAt,
+    profileCompletion: completion,
+    memberSince: obj.createdAt || new Date(),
   };
 }
 
@@ -31,8 +54,8 @@ exports.syncUser = async (req, res) => {
     const { displayName, phone, photoURL } = req.body;
     const updates = { lastLoginAt: new Date() };
     if (displayName) updates.displayName = sanitizeString(displayName, 100);
-    if (phone) updates.phone = sanitizeString(phone, 20);
-    if (photoURL !== undefined) updates.photoURL = sanitizeString(photoURL, 100000);
+    if (phone) updates.phone = sanitizeString(phone, 30);
+    if (photoURL !== undefined) updates.photoURL = sanitizeString(photoURL, 2000000);
 
     let user = null;
     try {
@@ -51,7 +74,7 @@ exports.syncUser = async (req, res) => {
         firebaseUid: req.firebaseUser.uid,
         email: req.firebaseUser.email || '',
         displayName: req.firebaseUser.name || displayName || 'User',
-        photoURL: req.firebaseUser.picture || photoURL || '',
+        photoURL: photoURL || req.firebaseUser.picture || '',
         provider: req.firebaseUser.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
         accountStatus: 'active',
         getProfileCompletion: () => 80,
@@ -77,15 +100,18 @@ exports.updateProfile = async (req, res) => {
     if (raw.displayName !== undefined) updates.displayName = sanitizeString(raw.displayName, 100);
     if (raw.username !== undefined) {
       const username = sanitizeString(raw.username, 30).toLowerCase().replace(/[^a-z0-9_]/g, '');
-      if (username && username.length < 3) {
-        return error(res, 'Username must be at least 3 characters', 400);
+      if (username) {
+        if (username.length < 3) {
+          return error(res, 'Username must be at least 3 characters', 400);
+        }
+        updates.username = username;
       }
-      updates.username = username;
+      // If username is empty string, do not set empty string in updates to prevent duplicate key index error
     }
-    if (raw.photoURL !== undefined) updates.photoURL = sanitizeString(raw.photoURL, 100000);
-    if (raw.bannerURL !== undefined) updates.bannerURL = sanitizeString(raw.bannerURL, 100000);
+    if (raw.photoURL !== undefined) updates.photoURL = sanitizeString(raw.photoURL, 2000000);
+    if (raw.bannerURL !== undefined) updates.bannerURL = sanitizeString(raw.bannerURL, 2000000);
     if (raw.phone !== undefined) {
-      const phone = sanitizeString(raw.phone, 20);
+      const phone = sanitizeString(raw.phone, 30);
       if (phone && !isValidPhone(phone)) {
         return error(res, 'Invalid phone number format', 400);
       }
@@ -103,10 +129,10 @@ exports.updateProfile = async (req, res) => {
     if (raw.bio !== undefined) updates.bio = sanitizeString(raw.bio, 500);
     if (raw.socialLinks !== undefined && typeof raw.socialLinks === 'object') {
       updates.socialLinks = {
-        facebook: sanitizeString(raw.socialLinks.facebook || '', 200),
-        twitter: sanitizeString(raw.socialLinks.twitter || '', 200),
-        linkedin: sanitizeString(raw.socialLinks.linkedin || '', 200),
-        instagram: sanitizeString(raw.socialLinks.instagram || '', 200),
+        facebook: sanitizeString(raw.socialLinks?.facebook || '', 200),
+        twitter: sanitizeString(raw.socialLinks?.twitter || '', 200),
+        linkedin: sanitizeString(raw.socialLinks?.linkedin || '', 200),
+        instagram: sanitizeString(raw.socialLinks?.instagram || '', 200),
       };
     }
 
@@ -115,24 +141,25 @@ exports.updateProfile = async (req, res) => {
 
     if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
       try {
-        updatedUser = await User.findByIdAndUpdate(req.user._id, updates, {
+        updatedUser = await User.findByIdAndUpdate(req.user._id, { $set: updates }, {
           new: true,
           runValidators: true,
         });
-      } catch {
-        // Fallback
+      } catch (dbErr) {
+        console.warn('findByIdAndUpdate error:', dbErr.message);
       }
     }
 
-    if (!updatedUser && req.firebaseUser && req.firebaseUser.uid) {
+    if (!updatedUser && (req.user?.firebaseUid || req.firebaseUser?.uid)) {
+      const uid = req.user?.firebaseUid || req.firebaseUser?.uid;
       try {
         updatedUser = await User.findOneAndUpdate(
-          { firebaseUid: req.firebaseUser.uid },
+          { firebaseUid: uid },
           { $set: updates },
           { new: true, upsert: true }
         );
-      } catch {
-        // Fallback
+      } catch (dbErr) {
+        console.warn('findOneAndUpdate error:', dbErr.message);
       }
     }
 
@@ -142,6 +169,7 @@ exports.updateProfile = async (req, res) => {
 
     return success(res, { message: 'Profile updated', user: formatUserResponse(updatedUser) });
   } catch (err) {
+    console.error('updateProfile error:', err);
     if (err.code === 11000) {
       return error(res, 'Username already taken', 409);
     }

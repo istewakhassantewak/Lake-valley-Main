@@ -22,10 +22,18 @@ export function AuthProvider({ children }) {
           photoURL: firebaseUser.photoURL,
         });
         try {
-          await syncUser({
+          const res = await syncUser({
             displayName: firebaseUser.displayName || '',
             photoURL: firebaseUser.photoURL || '',
           });
+          const synced = res?.user || res;
+          if (synced) {
+            setUser((prev) => ({
+              ...prev,
+              displayName: synced.displayName || prev?.displayName || firebaseUser.displayName,
+              photoURL: synced.photoURL !== undefined ? synced.photoURL : (prev?.photoURL || firebaseUser.photoURL),
+            }));
+          }
         } catch {
           // backend may be offline during dev — auth still works client-side
         }

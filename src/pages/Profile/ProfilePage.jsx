@@ -56,6 +56,36 @@ const BOOKING_FILTERS = [
   { id: 'cancelled', label: 'Cancelled' },
 ];
 
+const COUNTRY_LIST = [
+  'Bangladesh',
+  'United States',
+  'United Kingdom',
+  'Canada',
+  'Australia',
+  'United Arab Emirates',
+  'Saudi Arabia',
+  'Qatar',
+  'Kuwait',
+  'Oman',
+  'Bahrain',
+  'Malaysia',
+  'Singapore',
+  'India',
+  'Pakistan',
+  'Germany',
+  'France',
+  'Italy',
+  'Spain',
+  'Japan',
+  'China',
+  'South Korea',
+  'Turkey',
+  'Egypt',
+  'South Africa',
+  'Brazil',
+  'New Zealand',
+];
+
 function ProfileContent() {
   const { user: authUser, logout, updateAuthUser } = useAuth();
   const toast = useToast();
@@ -176,11 +206,15 @@ function ProfileContent() {
     setPhotoUploading(true);
     try {
       const url = await uploadProfileImage(file);
-      await updateProfile({ photoURL: url });
-      setProfile((p) => ({ ...p, photoURL: url }));
-      if (updateAuthUser) updateAuthUser({ photoURL: url });
-      toast.success('Profile picture updated');
+      const res = await updateProfile({ photoURL: url });
+      const updatedUser = res?.user || res || {};
+      const newPhoto = updatedUser.photoURL || url;
+      setProfile((p) => ({ ...p, photoURL: newPhoto }));
+      setForm((f) => ({ ...f, photoURL: newPhoto }));
+      if (updateAuthUser) updateAuthUser({ photoURL: newPhoto });
+      toast.success('Profile picture updated successfully');
     } catch (err) {
+      console.error('Photo upload error:', err);
       toast.error(err.message || 'Failed to update photo');
     } finally {
       setPhotoUploading(false);
@@ -206,13 +240,13 @@ function ProfileContent() {
   };
 
   const handleCancelBooking = async (id) => {
-    if (!window.confirm('Cancel this booking?')) return;
+    if (!window.confirm('Cancel this booking request?')) return;
     try {
       await cancelBooking(id);
       toast.success('Booking cancelled');
       loadBookings();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Failed to cancel booking');
     }
   };
 
@@ -247,9 +281,11 @@ function ProfileContent() {
       await removeProfileImage();
       await updateProfile({ photoURL: '' });
       setProfile((p) => ({ ...p, photoURL: '' }));
+      setForm((f) => ({ ...f, photoURL: '' }));
       if (updateAuthUser) updateAuthUser({ photoURL: '' });
-      toast.success('Custom profile picture removed');
+      toast.success('Profile picture deleted successfully');
     } catch (err) {
+      console.error('Remove photo error:', err);
       toast.error(err.message || 'Failed to remove photo');
     } finally {
       setPhotoUploading(false);
@@ -339,45 +375,53 @@ function ProfileContent() {
           <div className="px-6 pb-6 -mt-12">
             <div className="flex flex-col sm:flex-row sm:items-end gap-4">
               <div className="relative">
-                {profile?.photoURL || authUser?.photoURL ? (
-                  <img
-                    src={profile?.photoURL || authUser?.photoURL}
-                    alt={`${profile?.displayName || 'User'} profile`}
-                    className="w-24 h-24 rounded-full object-cover border-4 border-white dark:border-deep-green/20 shadow-lg"
-                  />
-                ) : (
-                  <div className="w-24 h-24 rounded-full bg-emerald-brand/10 border-4 border-white dark:border-deep-green/20 flex items-center justify-center">
-                    <User size={36} className="text-emerald-brand" />
-                  </div>
-                )}
-                {photoUploading && (
-                  <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center text-white text-xs font-medium">
-                    Updating…
-                  </div>
-                )}
-                <div className="absolute bottom-0 right-0 flex gap-1">
-                  {profile?.photoURL && (
-                    <button
-                      type="button"
-                      onClick={handleRemovePhoto}
-                      disabled={photoUploading}
-                      className="p-1.5 rounded-full bg-red-500 text-white shadow-lg hover:bg-red-600 transition-colors disabled:opacity-50"
-                      title="Remove custom photo"
-                      aria-label="Remove custom profile picture"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={photoUploading}
-                    className="p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors disabled:opacity-50"
-                    aria-label="Upload profile picture"
-                  >
-                    <Camera size={14} />
-                  </button>
-                </div>
+                {(() => {
+                  const currentPhoto = profile?.photoURL !== undefined ? profile.photoURL : (authUser?.photoURL || '');
+                  return (
+                    <>
+                      {currentPhoto ? (
+                        <img
+                          src={currentPhoto}
+                          alt={`${profile?.displayName || 'User'} profile`}
+                          className="w-24 h-24 rounded-full object-cover border-4 border-white dark:border-deep-green/20 shadow-lg"
+                        />
+                      ) : (
+                        <div className="w-24 h-24 rounded-full bg-emerald-brand/10 border-4 border-white dark:border-deep-green/20 flex items-center justify-center">
+                          <User size={36} className="text-emerald-brand" />
+                        </div>
+                      )}
+                      {photoUploading && (
+                        <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center text-white text-xs font-medium">
+                          Updating…
+                        </div>
+                      )}
+                      <div className="absolute bottom-0 right-0 flex gap-1">
+                        {Boolean(currentPhoto) && (
+                          <button
+                            type="button"
+                            onClick={handleRemovePhoto}
+                            disabled={photoUploading}
+                            className="p-1.5 rounded-full bg-red-500 text-white shadow-lg hover:bg-red-600 transition-colors disabled:opacity-50"
+                            title="Delete profile picture"
+                            aria-label="Delete profile picture"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={photoUploading}
+                          className="p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors disabled:opacity-50"
+                          title="Upload profile picture"
+                          aria-label="Upload profile picture"
+                        >
+                          <Camera size={14} />
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
                 <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handlePhotoUpload} />
               </div>
               <div className="flex-1">
@@ -473,7 +517,6 @@ function ProfileContent() {
                     ['username', 'Username', 'text'],
                     ['phone', 'Phone', 'tel'],
                     ['dateOfBirth', 'Date of Birth', 'date'],
-                    ['country', 'Country', 'text'],
                   ].map(([key, label, type]) => (
                     <div key={key}>
                       <label className="block text-xs font-medium text-slate-500 mb-1">{label}</label>
@@ -485,6 +528,38 @@ function ProfileContent() {
                       />
                     </div>
                   ))}
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Country</label>
+                    <select
+                      value={COUNTRY_LIST.includes(form.country) ? form.country : (form.country ? 'Other' : '')}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'Other') {
+                          setForm({ ...form, country: 'Other' });
+                        } else {
+                          setForm({ ...form, country: val });
+                        }
+                      }}
+                      className={inputClass}
+                    >
+                      <option value="">Select Country</option>
+                      {COUNTRY_LIST.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                      <option value="Other">Other / Custom</option>
+                    </select>
+                    {(!COUNTRY_LIST.includes(form.country) || form.country === 'Other') && form.country !== '' && (
+                      <input
+                        type="text"
+                        placeholder="Type your country name..."
+                        value={form.country === 'Other' ? '' : form.country || ''}
+                        onChange={(e) => setForm({ ...form, country: e.target.value })}
+                        className={`${inputClass} mt-2`}
+                      />
+                    )}
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-500 mb-1">Gender</label>
                     <select
