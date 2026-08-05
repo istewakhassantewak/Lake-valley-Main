@@ -1,0 +1,635 @@
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import {
+  User,
+  Mail,
+  Calendar,
+  LogOut,
+  MessageSquareText,
+  Camera,
+  Edit3,
+  Search,
+  XCircle,
+  Shield,
+  Trash2,
+} from 'lucide-react';
+import ProtectedRoute from '../../components/Shared/ProtectedRoute';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import {
+  getProfile,
+  updateProfile,
+  getMyBookings,
+  cancelBooking,
+  deleteAccount,
+} from '../../api/userApi';
+import { getMyContactMessages } from '../../api/contactApi';
+import {
+  uploadProfileImage,
+  uploadBannerImage,
+  changePassword,
+  logOut as firebaseLogOut,
+} from '../../firebase';
+import Button from '../../components/Shared/Button';
+import PasswordInput from '../../components/Shared/PasswordInput';
+import SectionHeading from '../../components/Shared/SectionHeading';
+import { cn } from '../../utils/helpers';
+import { validatePassword, getPasswordValidationMessage } from '../../utils/passwordValidation';
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'bookings', label: 'My Bookings' },
+  { id: 'messages', label: 'Messages' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const BOOKING_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'cancelled', label: 'Cancelled' },
+];
+
+function ProfileContent() {
+  const { user: authUser, logout } = useAuth();
+  const toast = useToast();
+  const fileInputRef = useRef(null);
+  const bannerInputRef = useRef(null);
+
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({});
+
+  const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [bookingFilter, setBookingFilter] = useState('all');
+  const [bookingSearch, setBookingSearch] = useState('');
+
+  const [messages, setMessages] = useState([]);
+  const [messagesLoading, setMessagesLoading] = useState(true);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordLoading, setPasswordLoading] = useState(false);
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const data = await getProfile();
+      setProfile(data.user || data);
+      setForm(data.user || data);
+    } catch {
+      setProfile({
+        displayName: authUser?.displayName,
+        email: authUser?.email,
+        photoURL: authUser?.photoURL,
+        profileCompletion: 0,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [authUser]);
+
+  const loadBookings = useCallback(async () => {
+    setBookingsLoading(true);
+    try {
+      const params = {};
+      if (bookingFilter !== 'all') params.status = bookingFilter;
+      if (bookingSearch.trim()) params.search = bookingSearch.trim();
+      const data = await getMyBookings(params);
+      setBookings(data.bookings || data || []);
+    } catch {
+      setBookings([]);
+    } finally {
+      setBookingsLoading(false);
+    }
+  }, [bookingFilter, bookingSearch]);
+
+  useEffect(() => {
+    loadProfile();
+    getMyContactMessages()
+      .then((messages) => setMessages(Array.isArray(messages) ? messages : []))
+      .catch(() => setMessages([]))
+      .finally(() => setMessagesLoading(false));
+  }, [loadProfile]);
+
+  useEffect(() => {
+    if (activeTab !== 'bookings') return;
+    const timer = setTimeout(loadBookings, bookingSearch ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, loadBookings, bookingSearch]);
+
+  const handleSaveProfile = async () => {
+    setSaving(true);
+    try {
+      const data = await updateProfile({
+        displayName: form.displayName,
+        username: form.username,
+        phone: form.phone,
+        dateOfBirth: form.dateOfBirth || null,
+        gender: form.gender || '',
+        country: form.country,
+        address: form.address,
+        bio: form.bio,
+        socialLinks: form.socialLinks || {},
+      });
+      setProfile(data.user);
+      setForm(data.user);
+      setEditing(false);
+      toast.success('Profile updated successfully');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadProfileImage(file);
+      await updateProfile({ photoURL: url });
+      setProfile((p) => ({ ...p, photoURL: url }));
+      toast.success('Profile picture updated');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleBannerUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadBannerImage(file);
+      await updateProfile({ bannerURL: url });
+      setProfile((p) => ({ ...p, bannerURL: url }));
+      toast.success('Banner updated');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleCancelBooking = async (id) => {
+    if (!window.confirm('Cancel this booking?')) return;
+    try {
+      await cancelBooking(id);
+      toast.success('Booking cancelled');
+      loadBookings();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      toast.error(getPasswordValidationMessage(newPassword));
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      toast.error('New passwords do not match');
+      return;
+    }
+    setPasswordLoading(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      toast.success('Password changed successfully');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+    } catch (err) {
+      toast.error(err.code === 'auth/wrong-password' ? 'Current password is incorrect' : err.message);
+    } finally {
+      setPasswordLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!window.confirm('Are you sure? This will deactivate your account.')) return;
+    try {
+      await deleteAccount();
+      await firebaseLogOut();
+      logout();
+      toast.info('Account deleted');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const inputClass =
+    'w-full px-4 py-2.5 rounded-xl border border-emerald-brand/15 bg-white dark:bg-deep-green/10 text-deep-green dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-brand/30 text-sm';
+
+  if (loading) {
+    return (
+      <section className="min-h-screen pt-28 pb-16 flex items-center justify-center">
+        <div className="animate-pulse text-slate-400" role="status">Loading profile…</div>
+      </section>
+    );
+  }
+
+  const completion = profile?.profileCompletion ?? 0;
+
+  return (
+    <section className="min-h-screen pt-28 pb-16 section-padding bg-surface dark:bg-surface-dark">
+      <div className="max-w-4xl mx-auto">
+        <SectionHeading badge="My Account" title="Profile Dashboard" subtitle="Manage your account, bookings, and preferences." />
+
+        {/* Profile header card */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-8 rounded-3xl bg-white dark:bg-deep-green/20 shadow-premium overflow-hidden"
+        >
+          <div
+            className="h-24 md:h-32 bg-gradient-to-r from-emerald-brand/20 to-deep-green/20 relative group"
+            style={profile?.bannerURL ? { backgroundImage: `url(${profile.bannerURL})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}
+          >
+            <button
+              type="button"
+              onClick={() => bannerInputRef.current?.click()}
+              className="absolute top-3 right-3 p-2 rounded-lg bg-black/40 text-white opacity-0 group-hover:opacity-100 transition-opacity text-xs flex items-center gap-1"
+              aria-label="Upload banner image"
+            >
+              <Camera size={14} /> Change banner
+            </button>
+            <input ref={bannerInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleBannerUpload} />
+          </div>
+          <div className="px-6 pb-6 -mt-12">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+              <div className="relative">
+                {profile?.photoURL ? (
+                  <img
+                    src={profile.photoURL}
+                    alt={`${profile.displayName || 'User'} profile`}
+                    className="w-24 h-24 rounded-full object-cover border-4 border-white dark:border-deep-green/20 shadow-lg"
+                  />
+                ) : (
+                  <div className="w-24 h-24 rounded-full bg-emerald-brand/10 border-4 border-white dark:border-deep-green/20 flex items-center justify-center">
+                    <User size={36} className="text-emerald-brand" />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="absolute bottom-0 right-0 p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors"
+                  aria-label="Upload profile picture"
+                >
+                  <Camera size={14} />
+                </button>
+                <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handlePhotoUpload} />
+              </div>
+              <div className="flex-1">
+                <h2 className="text-xl font-bold text-deep-green dark:text-white">
+                  {profile?.displayName || 'Lake Valley User'}
+                </h2>
+                {profile?.username && (
+                  <p className="text-sm text-emerald-brand">@{profile.username}</p>
+                )}
+                <p className="text-sm text-slate-500 flex items-center gap-1.5 mt-1">
+                  <Mail size={14} /> {profile?.email}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Link to="/contact#booking">
+                  <Button variant="primary" size="sm">New Booking</Button>
+                </Link>
+                <Button variant="outline" size="sm" onClick={logout}>
+                  <LogOut size={16} /> Sign Out
+                </Button>
+              </div>
+            </div>
+
+            {/* Profile completion */}
+            <div className="mt-6">
+              <div className="flex justify-between text-xs text-slate-500 mb-1">
+                <span>Profile completion</span>
+                <span>{completion}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div className="h-full bg-emerald-brand rounded-full transition-all duration-500" style={{ width: `${completion}%` }} />
+              </div>
+            </div>
+
+            {/* Meta info */}
+            <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs text-slate-500">
+              <span className="flex items-center gap-1">
+                <Calendar size={12} /> Member since {profile?.memberSince ? new Date(profile.memberSince).toLocaleDateString() : '—'}
+              </span>
+              <span className="flex items-center gap-1 capitalize">
+                Status: {profile?.accountStatus || 'active'}
+              </span>
+              <span className="flex items-center gap-1">
+                Last login: {profile?.lastLoginAt ? new Date(profile.lastLoginAt).toLocaleDateString() : '—'}
+              </span>
+              <span className="flex items-center gap-1 capitalize">
+                Provider: {profile?.provider || 'email'}
+              </span>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Tabs */}
+        <div className="mt-6 flex gap-1 overflow-x-auto pb-1" role="tablist">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                'px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-colors',
+                activeTab === tab.id
+                  ? 'bg-emerald-brand text-white'
+                  : 'bg-white dark:bg-deep-green/20 text-slate-600 dark:text-slate-300 hover:bg-emerald-brand/10'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Tab content */}
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-4 p-6 md:p-8 rounded-3xl bg-white dark:bg-deep-green/20 shadow-premium"
+        >
+          {activeTab === 'overview' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center">
+                <h3 className="text-lg font-semibold text-deep-green dark:text-white">Personal Information</h3>
+                <Button variant="outline" size="sm" onClick={() => setEditing(!editing)}>
+                  <Edit3 size={14} /> {editing ? 'Cancel' : 'Edit Profile'}
+                </Button>
+              </div>
+
+              {editing ? (
+                <div className="grid md:grid-cols-2 gap-4">
+                  {[
+                    ['displayName', 'Full Name', 'text'],
+                    ['username', 'Username', 'text'],
+                    ['phone', 'Phone', 'tel'],
+                    ['dateOfBirth', 'Date of Birth', 'date'],
+                    ['country', 'Country', 'text'],
+                  ].map(([key, label, type]) => (
+                    <div key={key}>
+                      <label className="block text-xs font-medium text-slate-500 mb-1">{label}</label>
+                      <input
+                        type={type}
+                        value={form[key] ? (key === 'dateOfBirth' ? form[key].slice(0, 10) : form[key]) : ''}
+                        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                        className={inputClass}
+                      />
+                    </div>
+                  ))}
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Gender</label>
+                    <select
+                      value={form.gender || ''}
+                      onChange={(e) => setForm({ ...form, gender: e.target.value })}
+                      className={inputClass}
+                    >
+                      <option value="">Prefer not to say</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Address</label>
+                    <input type="text" value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputClass} />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Bio</label>
+                    <textarea rows={3} value={form.bio || ''} onChange={(e) => setForm({ ...form, bio: e.target.value })} className={`${inputClass} resize-none`} maxLength={500} />
+                  </div>
+                  <div className="md:col-span-2">
+                    <p className="text-xs font-medium text-slate-500 mb-2">Social Links</p>
+                    <div className="grid md:grid-cols-2 gap-3">
+                      {['facebook', 'twitter', 'linkedin', 'instagram'].map((platform) => (
+                        <div key={platform}>
+                          <label className="block text-xs text-slate-400 mb-1 capitalize">{platform}</label>
+                          <input
+                            type="url"
+                            value={form.socialLinks?.[platform] || ''}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                socialLinks: { ...form.socialLinks, [platform]: e.target.value },
+                              })
+                            }
+                            className={inputClass}
+                            placeholder={`https://${platform}.com/...`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Button variant="primary" onClick={handleSaveProfile} disabled={saving}>
+                      {saving ? 'Saving…' : 'Save Changes'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <dl className="grid md:grid-cols-2 gap-4 text-sm">
+                  {[
+                    ['Full Name', profile?.displayName],
+                    ['Username', profile?.username ? `@${profile.username}` : null],
+                    ['Email', profile?.email],
+                    ['Phone', profile?.phone],
+                    ['Date of Birth', profile?.dateOfBirth ? new Date(profile.dateOfBirth).toLocaleDateString() : null],
+                    ['Gender', profile?.gender],
+                    ['Country', profile?.country],
+                    ['Address', profile?.address],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-xs text-slate-400">{label}</dt>
+                      <dd className="text-deep-green dark:text-white mt-0.5">{value || '—'}</dd>
+                    </div>
+                  ))}
+                  {profile?.bio && (
+                    <div className="md:col-span-2">
+                      <dt className="text-xs text-slate-400">Bio</dt>
+                      <dd className="text-deep-green dark:text-white mt-0.5">{profile.bio}</dd>
+                    </div>
+                  )}
+                  {profile?.socialLinks && Object.values(profile.socialLinks).some(Boolean) && (
+                    <div className="md:col-span-2">
+                      <dt className="text-xs text-slate-400 mb-1">Social Links</dt>
+                      <dd className="flex flex-wrap gap-2">
+                        {Object.entries(profile.socialLinks)
+                          .filter(([, url]) => url)
+                          .map(([platform, url]) => (
+                            <a
+                              key={platform}
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs px-2 py-1 rounded-lg bg-emerald-brand/10 text-emerald-brand capitalize hover:underline"
+                            >
+                              {platform}
+                            </a>
+                          ))}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'bookings' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    placeholder="Search by project or booking ID…"
+                    value={bookingSearch}
+                    onChange={(e) => setBookingSearch(e.target.value)}
+                    className={`${inputClass} pl-9`}
+                    aria-label="Search bookings"
+                  />
+                </div>
+                <div className="flex gap-1 overflow-x-auto">
+                  {BOOKING_FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setBookingFilter(f.id)}
+                      className={cn(
+                        'px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors',
+                        bookingFilter === f.id ? 'bg-emerald-brand text-white' : 'bg-surface dark:bg-surface-dark text-slate-500'
+                      )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {bookingsLoading ? (
+                <p className="text-sm text-slate-400">Loading bookings…</p>
+              ) : bookings.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  No bookings found.{' '}
+                  <Link to="/contact#booking" className="text-emerald-brand hover:underline">Book a site visit</Link>
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {bookings.map((b) => (
+                    <li key={b._id} className="p-4 rounded-xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
+                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+                        <div>
+                          <p className="font-medium text-deep-green dark:text-white">{b.project}</p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            ID: {b.bookingId || b._id?.slice(-8)} · {b.plotSize || 'Size N/A'} · {new Date(b.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs px-2 py-1 rounded-full bg-emerald-brand/10 text-emerald-brand capitalize">
+                            {b.status?.replace(/_/g, ' ')}
+                          </span>
+                          {b.paymentStatus && b.paymentStatus !== 'not_applicable' && (
+                            <span className="text-xs px-2 py-1 rounded-full bg-gold/10 text-gold capitalize">
+                              {b.paymentStatus}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {b.message && <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">{b.message}</p>}
+                      {!['cancelled', 'closed'].includes(b.status) && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelBooking(b._id)}
+                          className="mt-3 text-xs text-red-500 hover:underline flex items-center gap-1"
+                        >
+                          <XCircle size={14} /> Cancel booking
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'messages' && (
+            <div>
+              <h3 className="text-lg font-semibold text-deep-green dark:text-white mb-4 flex items-center gap-2">
+                <MessageSquareText size={20} /> Contact Messages
+              </h3>
+              {messagesLoading ? (
+                <p className="text-sm text-slate-400">Loading messages…</p>
+              ) : messages.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  No messages yet.{' '}
+                  <Link to="/contact" className="text-emerald-brand hover:underline">Contact us</Link>
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {messages.map((msg) => (
+                    <li key={msg._id} className="p-4 rounded-xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
+                      <div className="flex justify-between items-start">
+                        <p className="font-medium text-deep-green dark:text-white">{msg.subject}</p>
+                        <span className="text-xs px-2 py-1 rounded-full bg-emerald-brand/10 text-emerald-brand capitalize">{msg.status}</span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">{new Date(msg.createdAt).toLocaleDateString()}</p>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">{msg.message}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'settings' && (
+            <div className="space-y-8">
+              <div>
+                <h3 className="text-lg font-semibold text-deep-green dark:text-white mb-4 flex items-center gap-2">
+                  <Shield size={20} /> Change Password
+                </h3>
+                <form onSubmit={handleChangePassword} className="max-w-md space-y-4">
+                  <PasswordInput id="current-pw" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Current password" required autoComplete="current-password" />
+                  <PasswordInput id="new-pw" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
+                  <PasswordInput id="confirm-pw" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="Confirm new password" required autoComplete="new-password" />
+                  <Button type="submit" variant="primary" size="sm" disabled={passwordLoading}>
+                    {passwordLoading ? 'Updating…' : 'Update Password'}
+                  </Button>
+                </form>
+              </div>
+
+              <div className="border-t border-slate-200 dark:border-slate-700 pt-6">
+                <h3 className="text-lg font-semibold text-red-500 mb-2 flex items-center gap-2">
+                  <Trash2 size={20} /> Delete Account
+                </h3>
+                <p className="text-sm text-slate-500 mb-4">
+                  This will deactivate your account and remove your profile data. Your Firebase account must be deleted separately from Firebase settings.
+                </p>
+                <Button variant="outline" size="sm" onClick={handleDeleteAccount} className="border-red-500 text-red-500 hover:bg-red-500 hover:text-white">
+                  Delete Account
+                </Button>
+              </div>
+            </div>
+          )}
+        </motion.div>
+      </div>
+    </section>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <ProtectedRoute>
+      <ProfileContent />
+    </ProtectedRoute>
+  );
+}

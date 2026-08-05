@@ -1,0 +1,95 @@
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
+const connectDB = require('./config/db');
+const { initFirebase } = require('./config/firebase');
+const bookingRoutes = require('./routes/bookingRoutes');
+const contactRoutes = require('./routes/contactRoutes');
+const userRoutes = require('./routes/userRoutes');
+
+const app = express();
+app.set('trust proxy', 1);
+
+// --- Security & performance middleware ---
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(compression());
+app.use(express.json({ limit: '10kb' }));
+
+const allowedOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const isDev = process.env.NODE_ENV !== 'production';
+      const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+      if (isDev && isLocalhost) return callback(null, true);
+      if (allowedOrigins.length === 0 && isDev) return callback(null, true);
+      if (allowedOrigins.includes(origin)) return callback(null, true);
+      callback(new Error('Not allowed by CORS'));
+    },
+    credentials: true,
+  })
+);
+
+// Global API rate limit
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api', apiLimiter);
+
+// Stricter limit on public form endpoints
+const formLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use(['/api/bookings', '/api/contact'], formLimiter);
+
+// --- Routes ---
+app.get('/', (req, res) => res.send('Lake Valley API is running'));
+app.get('/api/health', (req, res) => res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() }));
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/contact', contactRoutes);
+app.use('/api/users', userRoutes);
+
+// --- 404 + error handling ---
+app.use((req, res) => res.status(404).json({ success: false, message: 'Not found' }));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.message === 'Not allowed by CORS') {
+    return res.status(403).json({ success: false, message: 'CORS policy violation' });
+  }
+  console.error(err.stack || err.message);
+  res.status(err.status || 500).json({
+    success: false,
+    message: process.env.NODE_ENV === 'production' ? 'Something went wrong' : err.message,
+  });
+});
+
+const PORT = process.env.PORT || 5000;
+
+async function startServer() {
+  try {
+    await connectDB();
+  } catch (err) {
+    console.warn('MongoDB unavailable, continuing in fallback mode:', err.message);
+  }
+
+  initFirebase();
+  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
+startServer();
