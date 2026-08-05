@@ -10,12 +10,21 @@ const { initFirebase } = require('./config/firebase');
 const bookingRoutes = require('./routes/bookingRoutes');
 const contactRoutes = require('./routes/contactRoutes');
 const userRoutes = require('./routes/userRoutes');
+const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
 app.set('trust proxy', 1);
 
 // --- Security & performance middleware ---
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    xssFilter: true,
+    noSniff: true,
+    hidePoweredBy: true,
+    hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+  })
+);
 app.use(compression());
 app.use(express.json({ limit: '10kb' }));
 
@@ -42,20 +51,28 @@ app.use(
 // Global API rate limit
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 200,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many requests from this IP. Please try again after 15 minutes.',
+  },
 });
 app.use('/api', apiLimiter);
 
-// Stricter limit on public form endpoints
+// Stricter limit on sensitive auth, bookings, and contact endpoints to prevent brute force attacks
 const formLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many submission or login attempts. Please try again after 15 minutes.',
+  },
 });
-app.use(['/api/bookings', '/api/contact'], formLimiter);
+app.use(['/api/users/sync', '/api/bookings', '/api/contact'], formLimiter);
 
 // --- Routes ---
 app.get('/', (req, res) => res.send('Lake Valley API is running'));
@@ -66,18 +83,7 @@ app.use('/api/users', userRoutes);
 
 // --- 404 + error handling ---
 app.use((req, res) => res.status(404).json({ success: false, message: 'Not found' }));
-
-// eslint-disable-next-line no-unused-vars
-app.use((err, req, res, next) => {
-  if (err.message === 'Not allowed by CORS') {
-    return res.status(403).json({ success: false, message: 'CORS policy violation' });
-  }
-  console.error(err.stack || err.message);
-  res.status(err.status || 500).json({
-    success: false,
-    message: process.env.NODE_ENV === 'production' ? 'Something went wrong' : err.message,
-  });
-});
+app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 

@@ -20,6 +20,7 @@ const { initFirebase } = require('./backend/config/firebase');
 const bookingRoutes = require('./backend/routes/bookingRoutes');
 const contactRoutes = require('./backend/routes/contactRoutes');
 const userRoutes = require('./backend/routes/userRoutes');
+const errorHandler = require('./backend/middleware/errorHandler');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -29,6 +30,10 @@ app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: false,
+    xssFilter: true,
+    noSniff: true,
+    hidePoweredBy: true,
+    hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
   })
 );
 app.use(compression());
@@ -41,14 +46,31 @@ app.use(
   })
 );
 
-// Global API rate limit
+// Global API rate limit to mitigate broad DDoS/brute-force attacks
 const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 500,
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many requests from this IP. Please try again after 15 minutes.',
+  },
 });
 app.use('/api', apiLimiter);
+
+// Strict rate limit for auth, user sync, and form submission endpoints against brute-force attacks
+const strictAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many authentication or form submission attempts. Please try again after 15 minutes.',
+  },
+});
+app.use(['/api/users/sync', '/api/bookings', '/api/contact'], strictAuthLimiter);
 
 // --- API Routes ---
 app.get('/api/health', (req, res) =>
@@ -62,6 +84,9 @@ app.use('/api/users', userRoutes);
 app.use('/api/*', (req, res) =>
   res.status(404).json({ success: false, message: 'API route not found' })
 );
+
+// Global Express error handling middleware
+app.use(errorHandler);
 
 // --- Vite middleware (Dev) / Static files (Production) ---
 async function startServer() {
