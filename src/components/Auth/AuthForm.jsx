@@ -378,10 +378,14 @@ function getAuthErrorMessage(code) {
     case 'auth/too-many-requests':
       return 'Too many login attempts. Please wait a few minutes.';
     case 'auth/popup-closed-by-user':
-      return 'Sign-in popup was closed.';
+      return 'Sign-in popup was closed before completion.';
+    case 'auth/popup-blocked':
+      return 'Pop-up window was blocked by your browser. Please allow pop-ups for this site or try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized in Firebase Console. Add your deployment domain (e.g. lake-valley-main.vercel.app) to Firebase Auth -> Settings -> Authorized domains.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
     default:
-      return 'Authentication failed. Please try again.';
+      return 'Authentication failed. Please try again or check your internet connection.';
   }
 }

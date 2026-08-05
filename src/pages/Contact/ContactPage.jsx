@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Phone, Mail, MapPin, Clock, Send, ChevronDown, CheckCircle, AlertCircle } from 'lucide-react';
+import { Phone, Mail, MapPin, Send, ChevronDown, CheckCircle, AlertCircle } from 'lucide-react';
 import { CONTACT } from '../../utils/constants';
 import { faqItems } from '../../data/faq';
 import { formatPhoneLink } from '../../utils/helpers';
@@ -41,10 +41,10 @@ export default function ContactPage() {
     'w-full px-4 py-3 rounded-xl border border-emerald-brand/15 bg-white dark:bg-deep-green/10 text-deep-green dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-brand/30 transition-all';
 
   const contactCards = [
-    { icon: Phone, title: 'Call Us', value: CONTACT.phone, href: `tel:${formatPhoneLink(CONTACT.phoneRaw)}` },
+    { icon: Phone, title: 'Customer Care', value: CONTACT.phones.join(', '), href: `tel:${formatPhoneLink(CONTACT.phoneRaw)}` },
     { icon: Mail, title: 'Email Us', value: CONTACT.email, href: `mailto:${CONTACT.email}` },
-    { icon: MapPin, title: 'Visit Us', value: CONTACT.address, href: null },
-    { icon: Clock, title: 'Office Hours', value: CONTACT.hours, href: null },
+    { icon: MapPin, title: 'Head Office', value: CONTACT.headOffice, href: null },
+    { icon: MapPin, title: 'Corporate Office', value: CONTACT.corporateOffice, href: null },
   ];
 
   return (

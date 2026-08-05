@@ -86,9 +86,12 @@ export default function Footer() {
             <ul className="space-y-4">
               <li className="flex items-start gap-3">
                 <Phone className="w-4 h-4 text-gold mt-1 shrink-0" />
-                <a href={`tel:${formatPhoneLink(CONTACT.phoneRaw)}`} className="text-white/60 hover:text-gold text-sm transition-colors">
-                  {CONTACT.phone}
-                </a>
+                <div className="text-white/60 text-sm space-y-1">
+                  <p>Customer Care:</p>
+                  <a href={`tel:${formatPhoneLink(CONTACT.phoneRaw)}`} className="block hover:text-gold transition-colors font-mono">
+                    {CONTACT.phones.join(', ')}
+                  </a>
+                </div>
               </li>
               <li className="flex items-start gap-3">
                 <Mail className="w-4 h-4 text-gold mt-1 shrink-0" />
@@ -98,7 +101,10 @@ export default function Footer() {
               </li>
               <li className="flex items-start gap-3">
                 <MapPin className="w-4 h-4 text-gold mt-1 shrink-0" />
-                <span className="text-white/60 text-sm">{CONTACT.address}</span>
+                <div className="text-white/60 text-sm">
+                  <p className="font-semibold text-white/80">Head Office:</p>
+                  <p>{CONTACT.headOffice}</p>
+                </div>
               </li>
               <li className="flex items-start gap-3">
                 <Clock className="w-4 h-4 text-gold mt-1 shrink-0" />
