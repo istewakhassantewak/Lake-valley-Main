@@ -61,14 +61,16 @@ exports.syncUser = async (req, res) => {
     }
 
     let user = null;
-    try {
-      user = await User.findOneAndUpdate(
-        { firebaseUid: req.firebaseUser.uid },
-        { $set: updates },
-        { new: true, upsert: true }
-      );
-    } catch {
-      // MongoDB not available or query failed
+    if (mongoose.connection.readyState === 1) {
+      try {
+        user = await User.findOneAndUpdate(
+          { firebaseUid: req.firebaseUser.uid },
+          { $set: updates },
+          { new: true, upsert: true }
+        );
+      } catch {
+        // MongoDB query failed or not ready
+      }
     }
 
     if (!user) {
@@ -188,48 +190,66 @@ exports.updateProfile = async (req, res) => {
     if (Object.keys(updates).length > 0) mongoOp.$set = updates;
     if (Object.keys(unsets).length > 0) mongoOp.$unset = unsets;
 
-    if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
-      try {
-        console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findByIdAndUpdate for _id: ${req.user._id}`);
-        updatedUser = await User.findByIdAndUpdate(req.user._id, mongoOp, {
-          new: true,
-          runValidators: true,
-        });
-        console.log(`[DIAGNOSTIC:${diagnosticId}] findByIdAndUpdate result:`, updatedUser ? 'SUCCESS' : 'NO_DOC_FOUND');
-      } catch (dbErr) {
-        console.warn(`[DIAGNOSTIC:${diagnosticId}] findByIdAndUpdate error:`, {
-          name: dbErr.name,
-          message: dbErr.message,
-          code: dbErr.code,
-          validationErrors: dbErr.errors ? Object.keys(dbErr.errors).map(k => ({ field: k, kind: dbErr.errors[k].kind, message: dbErr.errors[k].message })) : null,
-        });
-        if (dbErr.code === 11000) {
-          return error(res, 'Username already taken', 409);
+    if (mongoose.connection.readyState === 1) {
+      if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+        try {
+          console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findByIdAndUpdate for _id: ${req.user._id}`);
+          updatedUser = await User.findByIdAndUpdate(req.user._id, mongoOp, {
+            new: true,
+            runValidators: true,
+          });
+          console.log(`[DIAGNOSTIC:${diagnosticId}] findByIdAndUpdate result:`, updatedUser ? 'SUCCESS' : 'NO_DOC_FOUND');
+        } catch (dbErr) {
+          console.warn(`[DIAGNOSTIC:${diagnosticId}] findByIdAndUpdate error:`, {
+            name: dbErr.name,
+            message: dbErr.message,
+            code: dbErr.code,
+            validationErrors: dbErr.errors ? Object.keys(dbErr.errors).map(k => ({ field: k, kind: dbErr.errors[k].kind, message: dbErr.errors[k].message })) : null,
+          });
+          if (dbErr.code === 11000) {
+            return error(res, 'Username is already taken by another account', 409, 'Duplicate username');
+          }
+          if (dbErr.name === 'ValidationError') {
+            const firstErr = Object.values(dbErr.errors || {})[0]?.message;
+            return error(res, firstErr || 'Validation failed for user profile fields', 400, dbErr.message);
+          }
+          if (dbErr.name === 'CastError') {
+            return error(res, `Invalid input format for ${dbErr.path}`, 400, dbErr.message);
+          }
         }
       }
-    }
 
-    if (!updatedUser && (req.user?.firebaseUid || req.firebaseUser?.uid)) {
-      const uid = req.user?.firebaseUid || req.firebaseUser?.uid;
-      try {
-        console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findOneAndUpdate for firebaseUid: ${uid}`);
-        updatedUser = await User.findOneAndUpdate(
-          { firebaseUid: uid },
-          mongoOp,
-          { new: true, upsert: true, runValidators: true }
-        );
-        console.log(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate result:`, updatedUser ? 'SUCCESS' : 'FAILED');
-      } catch (dbErr) {
-        console.warn(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate error:`, {
-          name: dbErr.name,
-          message: dbErr.message,
-          code: dbErr.code,
-          validationErrors: dbErr.errors ? Object.keys(dbErr.errors).map(k => ({ field: k, kind: dbErr.errors[k].kind, message: dbErr.errors[k].message })) : null,
-        });
-        if (dbErr.code === 11000) {
-          return error(res, 'Username already taken', 409);
+      if (!updatedUser && (req.user?.firebaseUid || req.firebaseUser?.uid)) {
+        const uid = req.user?.firebaseUid || req.firebaseUser?.uid;
+        try {
+          console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findOneAndUpdate for firebaseUid: ${uid}`);
+          updatedUser = await User.findOneAndUpdate(
+            { firebaseUid: uid },
+            mongoOp,
+            { new: true, upsert: true, runValidators: true }
+          );
+          console.log(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate result:`, updatedUser ? 'SUCCESS' : 'FAILED');
+        } catch (dbErr) {
+          console.warn(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate error:`, {
+            name: dbErr.name,
+            message: dbErr.message,
+            code: dbErr.code,
+            validationErrors: dbErr.errors ? Object.keys(dbErr.errors).map(k => ({ field: k, kind: dbErr.errors[k].kind, message: dbErr.errors[k].message })) : null,
+          });
+          if (dbErr.code === 11000) {
+            return error(res, 'Username is already taken by another account', 409, 'Duplicate username');
+          }
+          if (dbErr.name === 'ValidationError') {
+            const firstErr = Object.values(dbErr.errors || {})[0]?.message;
+            return error(res, firstErr || 'Validation failed for user profile fields', 400, dbErr.message);
+          }
+          if (dbErr.name === 'CastError') {
+            return error(res, `Invalid input format for ${dbErr.path}`, 400, dbErr.message);
+          }
         }
       }
+    } else {
+      console.log(`[DIAGNOSTIC:${diagnosticId}] MongoDB connection not ready (readyState: ${mongoose.connection.readyState}), bypassing Mongo query`);
     }
 
     if (!updatedUser) {
@@ -253,9 +273,13 @@ exports.updateProfile = async (req, res) => {
       validationErrors: err.errors ? Object.keys(err.errors).map(k => ({ field: k, message: err.errors[k].message })) : null,
     });
     if (err.code === 11000) {
-      return error(res, 'Username already taken', 409);
+      return error(res, 'Username is already taken by another account', 409, 'Duplicate username');
     }
-    return error(res, 'Failed to update profile', 500, err.message);
+    if (err.name === 'ValidationError') {
+      const firstErr = Object.values(err.errors || {})[0]?.message;
+      return error(res, firstErr || 'Validation failed for profile update', 400, err.message);
+    }
+    return error(res, err.message || 'Failed to update profile', 500, err.message);
   }
 };
 
@@ -271,31 +295,33 @@ exports.getMyBookings = async (req, res) => {
     const { status, search } = req.query;
 
     let dbBookings = [];
-    try {
-      const Booking = require('../models/Booking');
-      const orConditions = [];
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const Booking = require('../models/Booking');
+        const orConditions = [];
 
-      if (userMongoId) orConditions.push({ userId: userMongoId });
-      if (userFirebaseUid) orConditions.push({ userFirebaseUid: userFirebaseUid });
-      if (userEmail) orConditions.push({ email: userEmail });
+        if (userMongoId) orConditions.push({ userId: userMongoId });
+        if (userFirebaseUid) orConditions.push({ userFirebaseUid: userFirebaseUid });
+        if (userEmail) orConditions.push({ email: userEmail });
 
-      if (orConditions.length > 0) {
-        const filter = { $or: orConditions };
+        if (orConditions.length > 0) {
+          const filter = { $or: orConditions };
 
-        if (status === 'upcoming') {
-          filter.status = { $in: ['new', 'contacted', 'site_visit_scheduled'] };
-        } else if (status === 'completed') {
-          filter.status = 'closed';
-        } else if (status === 'cancelled') {
-          filter.status = 'cancelled';
-        } else if (status && status !== 'all') {
-          filter.status = status;
+          if (status === 'upcoming') {
+            filter.status = { $in: ['new', 'contacted', 'site_visit_scheduled'] };
+          } else if (status === 'completed') {
+            filter.status = 'closed';
+          } else if (status === 'cancelled') {
+            filter.status = 'cancelled';
+          } else if (status && status !== 'all') {
+            filter.status = status;
+          }
+
+          dbBookings = await Booking.find(filter).sort({ createdAt: -1 });
         }
-
-        dbBookings = await Booking.find(filter).sort({ createdAt: -1 });
+      } catch (dbErr) {
+        console.warn('MongoDB getMyBookings query failed, falling back:', dbErr.message);
       }
-    } catch (dbErr) {
-      console.warn('MongoDB getMyBookings query failed, falling back:', dbErr.message);
     }
 
     const fbBookings = fallbackStore.getUserBookings({
@@ -353,7 +379,8 @@ exports.getMyBookings = async (req, res) => {
 
 exports.deleteAccount = async (req, res) => {
   try {
-    if (req.user._id) {
+    const mongoose = require('mongoose');
+    if (mongoose.connection.readyState === 1 && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
       await User.findByIdAndUpdate(req.user._id, {
         accountStatus: 'deleted',
         displayName: 'Deleted User',

@@ -5,7 +5,10 @@ const fs = require('fs');
 let initialized = false;
 
 function initFirebase() {
-  if (initialized) return admin;
+  if (initialized || admin.apps.length > 0) {
+    initialized = true;
+    return admin;
+  }
 
   const keyPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH
     || path.join(__dirname, '..', 'firebase-admin-key.json');
@@ -16,11 +19,15 @@ function initFirebase() {
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
       });
+      initialized = true;
+      console.log('Firebase Admin initialized with service account key');
+      return admin;
     } catch (error) {
       console.warn('Firebase admin key could not be loaded:', error.message);
-      return null;
     }
-  } else if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
+  }
+
+  if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
     try {
       admin.initializeApp({
         credential: admin.credential.cert({
@@ -29,18 +36,24 @@ function initFirebase() {
           privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
         }),
       });
+      initialized = true;
+      console.log('Firebase Admin initialized with env credentials');
+      return admin;
     } catch (error) {
       console.warn('Firebase env credentials invalid:', error.message);
-      return null;
     }
-  } else {
-    console.warn('Firebase Admin not configured — auth routes will fail until credentials are set.');
-    return null;
   }
 
-  initialized = true;
-  console.log('Firebase Admin initialized');
-  return admin;
+  try {
+    const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || 'lake-valley-b23e2';
+    admin.initializeApp({ projectId });
+    initialized = true;
+    console.log(`Firebase Admin initialized in basic mode with projectId: ${projectId}`);
+    return admin;
+  } catch (err) {
+    console.warn('Firebase Admin basic initialization error:', err.message);
+    return null;
+  }
 }
 
 module.exports = { initFirebase, admin };

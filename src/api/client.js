@@ -24,7 +24,12 @@ async function parseResponse(res) {
   }
 
   if (!res.ok) {
-    throw new Error(payload?.message || 'Something went wrong. Please try again.');
+    const errorMsg =
+      payload?.message ||
+      payload?.error ||
+      payload?.details ||
+      (typeof payload === 'string' && payload ? payload : null);
+    throw new Error(errorMsg || `Request failed with status ${res.status}`);
   }
 
   return payload;

@@ -5,9 +5,9 @@ function success(res, data, status = 200) {
 }
 
 function error(res, message, status = 500, details = undefined) {
-  const body = { success: false, message };
-  if (details && process.env.NODE_ENV !== 'production') {
-    body.error = details;
+  const body = { success: false, message: message || 'An error occurred' };
+  if (details !== undefined && details !== null) {
+    body.error = typeof details === 'object' ? (details.message || JSON.stringify(details)) : details;
   }
   return res.status(status).json(body);
 }

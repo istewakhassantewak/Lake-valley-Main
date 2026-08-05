@@ -87,11 +87,15 @@ exports.createBooking = async (req, res) => {
     }
 
     let booking;
-    try {
-      booking = await Booking.create(bookingData);
-    } catch (dbError) {
+    if (mongoose.connection.readyState === 1) {
+      try {
+        booking = await Booking.create(bookingData);
+      } catch (dbError) {
+        booking = fallbackStore.addBooking(bookingData);
+        console.warn('MongoDB save failed, used fallback storage:', dbError.message);
+      }
+    } else {
       booking = fallbackStore.addBooking(bookingData);
-      console.warn('MongoDB save failed, used fallback storage:', dbError.message);
     }
 
     notify(
@@ -111,12 +115,15 @@ exports.createBooking = async (req, res) => {
 };
 
 exports.getBookings = async (req, res) => {
-  try {
-    const bookings = await Booking.find().sort({ createdAt: -1 });
-    return success(res, { bookings });
-  } catch {
-    return success(res, { bookings: fallbackStore.getBookings() });
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const bookings = await Booking.find().sort({ createdAt: -1 });
+      return success(res, { bookings });
+    } catch {
+      // fallback
+    }
   }
+  return success(res, { bookings: fallbackStore.getBookings() });
 };
 
 exports.cancelBooking = async (req, res) => {
@@ -124,8 +131,12 @@ exports.cancelBooking = async (req, res) => {
     const { id } = req.params;
     let booking = null;
 
-    if (mongoose.Types.ObjectId.isValid(id)) {
-      booking = await Booking.findById(id);
+    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
+      try {
+        booking = await Booking.findById(id);
+      } catch {
+        // query error
+      }
     }
 
     if (!booking) {
