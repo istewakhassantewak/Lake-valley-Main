@@ -123,11 +123,21 @@ export default function AuthForm({ initialMode = 'login' }) {
       setError('Enter your email address above, then click Forgot password.');
       return;
     }
+    setLoading(true);
     try {
       await resetPassword(email);
-      setInfo('Password reset instructions sent to your email.');
+      setInfo('Password reset instructions sent to your email. Check your inbox (and spam folder).');
     } catch (err) {
-      setError(getAuthErrorMessage(err.code));
+      // Firebase may throw auth/user-not-found to prevent enumeration;
+      // we still show a generic success to avoid revealing which emails exist.
+      const code = err.code;
+      if (code === 'auth/user-not-found') {
+        setInfo('If an account exists with this email, password reset instructions have been sent.');
+      } else {
+        setError(getAuthErrorMessage(code));
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -385,6 +395,10 @@ function getAuthErrorMessage(code) {
       return 'This domain is not authorized in Firebase Console. Add your deployment domain (e.g. lake-valley-main.vercel.app) to Firebase Auth -> Settings -> Authorized domains.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
+    case 'auth/account-exists-with-different-credential':
+      return 'This email is already registered with another sign-in method. Try signing in with Google or Email/Password, or link accounts in Profile Settings.';
+    case 'auth/requires-recent-login':
+      return 'Please sign in again before performing this action.';
     default:
       return 'Authentication failed. Please try again or check your internet connection.';
   }

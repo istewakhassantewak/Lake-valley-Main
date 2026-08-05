@@ -67,6 +67,32 @@ export async function signInWithGoogle() {
   }
 }
 
+/**
+ * Links the current user's account with Google.
+ * Used when a user signed up with email/password and wants to also sign in with Google.
+ */
+export async function linkGoogleAccount() {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Not authenticated');
+
+  const providers = (user.providerData || []).map((p) => p.providerId);
+  if (providers.includes('google.com')) {
+    throw new Error('This account is already linked with Google.');
+  }
+
+  try {
+    const result = await linkWithCredential(user, googleProvider);
+    return result.user;
+  } catch (err) {
+    // If the Google account already exists with a different credential,
+    // we need to sign in with the Google credential and link the email/password.
+    if (err.code === 'auth/credential-already-in-use' || err.code === 'auth/account-exists-with-different-credential') {
+      throw new Error('This Google account is already registered. Try signing in with Google instead.');
+    }
+    throw err;
+  }
+}
+
 export async function signInWithEmail(email, password) {
   const result = await signInWithEmailAndPassword(auth, email, password);
   return result.user;
@@ -238,9 +264,40 @@ export async function uploadBannerImage(file) {
 export async function linkPasswordAccount(newPassword) {
   const user = auth.currentUser;
   if (!user || !user.email) throw new Error('Not authenticated or email missing.');
+
+  // Already has a password provider — nothing to do
+  const providers = (user.providerData || []).map((p) => p.providerId);
+  if (providers.includes('password')) {
+    throw new Error('This account already has a password. Use the "Change Existing Password" section instead.');
+  }
+
   const credential = EmailAuthProvider.credential(user.email, newPassword);
-  const result = await linkWithCredential(user, credential);
-  return result.user;
+
+  try {
+    const result = await linkWithCredential(user, credential);
+    return result.user;
+  } catch (err) {
+    // auth/credential-already-in-use means the email already has a password account.
+    // In that case we can just tell the user to sign in with email/password.
+    if (err.code === 'auth/credential-already-in-use') {
+      throw new Error('This email already has a password. Try signing in with Email/Password.');
+    }
+    throw err;
+  }
+}
+
+/** Returns list of provider IDs for the current user, e.g. ['google.com', 'password']. */
+export function getAuthProviders() {
+  const user = auth.currentUser;
+  if (!user) return [];
+  return (user.providerData || [])
+    .map((p) => p.providerId)
+    .filter(Boolean);
+}
+
+/** True if the current user can sign in with email + password. */
+export function hasPasswordProvider() {
+  return getAuthProviders().includes('password');
 }
 
 export async function removeProfileImage() {

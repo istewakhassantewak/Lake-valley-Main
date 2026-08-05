@@ -100,10 +100,9 @@ exports.createBooking = async (req, res) => {
 
     notify(
       `New booking request: ${project}`,
-      `Name: ${name}\nPhone: ${phone}\nEmail: ${email}\nProject: ${project}\nPlot size: ${plotSize || '—'}\nMessage: ${message || '—'}${
-        estimatorDetails
-          ? `\n\n--- International Investment Estimator Breakdown ---\nKatha: ${estimatorDetails.katha}\nDown Payment: ${estimatorDetails.downPaymentPercent}%\nTenure: ${estimatorDetails.months} Months\nTotal Price: ${estimatorDetails.formattedTotal || estimatorDetails.totalPriceUSD}\nDown Payment: ${estimatorDetails.formattedDownPayment || estimatorDetails.downPaymentUSD}\nMonthly: ${estimatorDetails.formattedMonthly || estimatorDetails.monthlyInstallmentUSD}`
-          : ''
+      `Name: ${name}\nPhone: ${phone}\nEmail: ${email}\nProject: ${project}\nPlot size: ${plotSize || '—'}\nMessage: ${message || '—'}${estimatorDetails
+        ? `\n\n--- International Investment Estimator Breakdown ---\nKatha: ${estimatorDetails.katha}\nDown Payment: ${estimatorDetails.downPaymentPercent}%\nTenure: ${estimatorDetails.months} Months\nTotal Price: ${estimatorDetails.formattedTotal || estimatorDetails.totalPriceUSD}\nDown Payment: ${estimatorDetails.formattedDownPayment || estimatorDetails.downPaymentUSD}\nMonthly: ${estimatorDetails.formattedMonthly || estimatorDetails.monthlyInstallmentUSD}`
+        : ''
       }`
     );
 
@@ -153,8 +152,9 @@ exports.cancelBooking = async (req, res) => {
     const userUid = req.user?.firebaseUid || req.firebaseUser?.uid || (typeof req.user?._id === 'string' ? req.user._id : '');
     const userMongoId = (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) ? req.user._id.toString() : '';
 
-    const matchesUid = userUid && booking.userFirebaseUid === userUid;
-    const matchesMongoId = userMongoId && booking.userId && booking.userId.toString() === userMongoId;
+    const bookingUserId = booking.userId ? booking.userId.toString() : '';
+    const matchesUid = userUid && (booking.userFirebaseUid === userUid || bookingUserId === userUid);
+    const matchesMongoId = userMongoId && bookingUserId === userMongoId;
     const matchesEmail = userEmail && booking.email && booking.email.toLowerCase() === userEmail;
 
     if (!matchesUid && !matchesMongoId && !matchesEmail) {

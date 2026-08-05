@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const { sanitizeString, isValidPhone, pickFields } = require('../utils/validate');
 const { success, error } = require('../utils/apiResponse');
@@ -59,6 +60,8 @@ exports.syncUser = async (req, res) => {
     if (photoURL !== undefined && photoURL !== '') {
       updates.photoURL = typeof photoURL === 'string' ? photoURL.slice(0, 10000000) : photoURL;
     }
+    const provider = req.firebaseUser?.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email';
+    updates.provider = provider;
 
     let user = null;
     if (mongoose.connection.readyState === 1) {
@@ -80,7 +83,7 @@ exports.syncUser = async (req, res) => {
         firebaseUid: req.firebaseUser.uid,
         email: req.firebaseUser.email || '',
         displayName: saved?.displayName || req.firebaseUser.name || displayName || 'User',
-        photoURL: saved?.photoURL !== undefined ? saved.photoURL : (photoURL || req.firebaseUser.picture || ''),
+        photoURL: photoURL || saved?.photoURL || req.firebaseUser.picture || '',
         country: saved?.country || '',
         phone: saved?.phone || phone || '',
         provider: req.firebaseUser.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
