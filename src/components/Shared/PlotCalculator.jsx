@@ -118,11 +118,40 @@ export default function PlotCalculator() {
           </div>
 
           <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-700">
-            <a href="#booking" className="w-full">
-              <Button variant="primary" size="sm" className="w-full">
-                Apply for this Plot Plan <ArrowRight size={16} />
-              </Button>
-            </a>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className="w-full"
+              onClick={() => {
+                const estimatorData = {
+                  katha,
+                  downPaymentPercent,
+                  months,
+                  totalPriceUSD,
+                  downPaymentUSD,
+                  monthlyInstallmentUSD,
+                  currencyCode: currentCurrency.code,
+                  formattedTotal: formatPrice(totalPriceUSD),
+                  formattedDownPayment: formatPrice(downPaymentUSD),
+                  formattedMonthly: formatPrice(monthlyInstallmentUSD),
+                };
+                try {
+                  sessionStorage.setItem('estimatorPlan', JSON.stringify(estimatorData));
+                  window.dispatchEvent(new CustomEvent('applyEstimatorPlan', { detail: estimatorData }));
+                } catch {
+                  // ignore storage errors
+                }
+                const bookingElem = document.getElementById('booking');
+                if (bookingElem) {
+                  bookingElem.scrollIntoView({ behavior: 'smooth' });
+                } else {
+                  window.location.hash = 'booking';
+                }
+              }}
+            >
+              Apply for this Plot Plan <ArrowRight size={16} />
+            </Button>
             <p className="text-[10px] text-center text-slate-400 mt-2">
               * Rates are indicative. Official pricing depends on plot orientation and block availability.
             </p>

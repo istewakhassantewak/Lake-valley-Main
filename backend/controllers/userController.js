@@ -32,16 +32,31 @@ exports.syncUser = async (req, res) => {
     const updates = { lastLoginAt: new Date() };
     if (displayName) updates.displayName = sanitizeString(displayName, 100);
     if (phone) updates.phone = sanitizeString(phone, 20);
-    if (photoURL) updates.photoURL = sanitizeString(photoURL, 500);
+    if (photoURL !== undefined) updates.photoURL = sanitizeString(photoURL, 100000);
 
-    const user = await User.findOneAndUpdate(
-      { firebaseUid: req.firebaseUser.uid },
-      { $set: updates },
-      { new: true, upsert: false }
-    );
+    let user = null;
+    try {
+      user = await User.findOneAndUpdate(
+        { firebaseUid: req.firebaseUser.uid },
+        { $set: updates },
+        { new: true, upsert: true }
+      );
+    } catch {
+      // MongoDB not available or query failed
+    }
 
     if (!user) {
-      return error(res, 'User not found', 404);
+      user = {
+        _id: req.firebaseUser.uid,
+        firebaseUid: req.firebaseUser.uid,
+        email: req.firebaseUser.email || '',
+        displayName: req.firebaseUser.name || displayName || 'User',
+        photoURL: req.firebaseUser.picture || photoURL || '',
+        provider: req.firebaseUser.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
+        accountStatus: 'active',
+        getProfileCompletion: () => 80,
+        toObject: function () { return this; },
+      };
     }
 
     return success(res, { message: 'User synced', user: formatUserResponse(user) });
@@ -67,8 +82,8 @@ exports.updateProfile = async (req, res) => {
       }
       updates.username = username;
     }
-    if (raw.photoURL !== undefined) updates.photoURL = sanitizeString(raw.photoURL, 500);
-    if (raw.bannerURL !== undefined) updates.bannerURL = sanitizeString(raw.bannerURL, 500);
+    if (raw.photoURL !== undefined) updates.photoURL = sanitizeString(raw.photoURL, 100000);
+    if (raw.bannerURL !== undefined) updates.bannerURL = sanitizeString(raw.bannerURL, 100000);
     if (raw.phone !== undefined) {
       const phone = sanitizeString(raw.phone, 20);
       if (phone && !isValidPhone(phone)) {
@@ -95,16 +110,37 @@ exports.updateProfile = async (req, res) => {
       };
     }
 
-    if (req.user._id) {
-      const user = await User.findByIdAndUpdate(req.user._id, updates, {
-        new: true,
-        runValidators: true,
-      });
-      return success(res, { message: 'Profile updated', user: formatUserResponse(user) });
-    } else {
-      Object.assign(req.user, updates);
-      return success(res, { message: 'Profile updated', user: formatUserResponse(req.user) });
+    const mongoose = require('mongoose');
+    let updatedUser = null;
+
+    if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+      try {
+        updatedUser = await User.findByIdAndUpdate(req.user._id, updates, {
+          new: true,
+          runValidators: true,
+        });
+      } catch {
+        // Fallback
+      }
     }
+
+    if (!updatedUser && req.firebaseUser && req.firebaseUser.uid) {
+      try {
+        updatedUser = await User.findOneAndUpdate(
+          { firebaseUid: req.firebaseUser.uid },
+          { $set: updates },
+          { new: true, upsert: true }
+        );
+      } catch {
+        // Fallback
+      }
+    }
+
+    if (!updatedUser) {
+      updatedUser = { ...req.user, ...updates };
+    }
+
+    return success(res, { message: 'Profile updated', user: formatUserResponse(updatedUser) });
   } catch (err) {
     if (err.code === 11000) {
       return error(res, 'Username already taken', 409);
@@ -116,14 +152,26 @@ exports.updateProfile = async (req, res) => {
 exports.getMyBookings = async (req, res) => {
   try {
     const fallbackStore = require('../utils/fallbackStore');
-    const userIdStr = req.user._id ? req.user._id.toString() : req.user.firebaseUid;
+    const mongoose = require('mongoose');
+
+    const userEmail = (req.user?.email || req.firebaseUser?.email || '').toLowerCase();
+    const userFirebaseUid = req.user?.firebaseUid || req.firebaseUser?.uid || (typeof req.user?._id === 'string' ? req.user._id : '');
+    const userMongoId = (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) ? req.user._id : null;
+
     const { status, search } = req.query;
 
-    let bookings = [];
-    if (req.user._id) {
-      try {
-        const Booking = require('../models/Booking');
-        const filter = { userId: req.user._id };
+    let dbBookings = [];
+    try {
+      const Booking = require('../models/Booking');
+      const orConditions = [];
+
+      if (userMongoId) orConditions.push({ userId: userMongoId });
+      if (userFirebaseUid) orConditions.push({ userFirebaseUid: userFirebaseUid });
+      if (userEmail) orConditions.push({ email: userEmail });
+
+      if (orConditions.length > 0) {
+        const filter = { $or: orConditions };
+
         if (status === 'upcoming') {
           filter.status = { $in: ['new', 'contacted', 'site_visit_scheduled'] };
         } else if (status === 'completed') {
@@ -133,26 +181,62 @@ exports.getMyBookings = async (req, res) => {
         } else if (status && status !== 'all') {
           filter.status = status;
         }
-        bookings = await Booking.find(filter).sort({ createdAt: -1 });
-      } catch {
-        bookings = fallbackStore.getUserBookings(userIdStr);
+
+        dbBookings = await Booking.find(filter).sort({ createdAt: -1 });
       }
-    } else {
-      bookings = fallbackStore.getUserBookings(userIdStr);
+    } catch (dbErr) {
+      console.warn('MongoDB getMyBookings query failed, falling back:', dbErr.message);
     }
 
+    const fbBookings = fallbackStore.getUserBookings({
+      firebaseUid: userFirebaseUid,
+      email: userEmail,
+      mongoId: userMongoId ? userMongoId.toString() : '',
+    });
+
+    // Merge and deduplicate by bookingId or _id
+    const seenIds = new Set();
+    let combined = [];
+
+    for (const b of [...dbBookings, ...fbBookings]) {
+      const bObj = b.toObject ? b.toObject() : b;
+      const key = bObj.bookingId || bObj._id?.toString() || bObj.id;
+      if (key && !seenIds.has(key)) {
+        seenIds.add(key);
+
+        // Apply status filter for fallback records if needed
+        let statusMatch = true;
+        if (status === 'upcoming') {
+          statusMatch = ['new', 'contacted', 'site_visit_scheduled'].includes(bObj.status);
+        } else if (status === 'completed') {
+          statusMatch = bObj.status === 'closed';
+        } else if (status === 'cancelled') {
+          statusMatch = bObj.status === 'cancelled';
+        } else if (status && status !== 'all') {
+          statusMatch = bObj.status === status;
+        }
+
+        if (statusMatch) {
+          combined.push(bObj);
+        }
+      }
+    }
+
+    // Apply search filter
     if (search) {
       const q = search.toLowerCase();
-      bookings = bookings.filter(
+      combined = combined.filter(
         (b) =>
           (b.project && b.project.toLowerCase().includes(q)) ||
           (b.bookingId && b.bookingId.toLowerCase().includes(q)) ||
-          (b.plotSize && b.plotSize.toLowerCase().includes(q))
+          (b.plotSize && b.plotSize.toLowerCase().includes(q)) ||
+          (b.message && b.message.toLowerCase().includes(q))
       );
     }
 
-    return success(res, { bookings });
+    return success(res, { bookings: combined });
   } catch (err) {
+    console.error('getMyBookings error:', err);
     return error(res, 'Failed to fetch bookings', 500, err.message);
   }
 };

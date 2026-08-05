@@ -8,6 +8,10 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const updateAuthUser = useCallback((partial) => {
+    setUser((prev) => (prev ? { ...prev, ...partial } : prev));
+  }, []);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
@@ -20,6 +24,7 @@ export function AuthProvider({ children }) {
         try {
           await syncUser({
             displayName: firebaseUser.displayName || '',
+            photoURL: firebaseUser.photoURL || '',
           });
         } catch {
           // backend may be offline during dev — auth still works client-side
@@ -39,7 +44,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout }}>
+    <AuthContext.Provider value={{ user, loading, logout, updateAuthUser }}>
       {children}
     </AuthContext.Provider>
   );

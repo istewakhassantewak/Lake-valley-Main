@@ -1,29 +1,38 @@
 import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { motion } from 'framer-motion';
-import { Send, CheckCircle, AlertCircle } from 'lucide-react';
+import { Send, CheckCircle, AlertCircle, Calculator, X } from 'lucide-react';
 import { projects } from '../../data/projects';
 import { PLOT_SIZES } from '../../utils/constants';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import SectionHeading from '../Shared/SectionHeading';
 import ScrollReveal from '../Shared/ScrollReveal';
 import Button from '../Shared/Button';
 import { submitBooking } from '../../api/bookingApi';
 
 /**
- * Booking / inquiry form with react-hook-form validation
+ * Booking / inquiry form with react-hook-form validation and International Investment Estimator integration
  */
 export default function BookingForm({ compact = false }) {
   const [submitError, setSubmitError] = useState('');
+  const [estimatorPlan, setEstimatorPlan] = useState(null);
   const { user } = useAuth();
+  const toast = useToast();
+
   const {
     register,
     handleSubmit,
     reset,
     setValue,
     formState: { errors, isSubmitSuccessful, isSubmitting },
-  } = useForm();
+  } = useForm({
+    defaultValues: {
+      project: projects[0]?.title || 'Lake Valley Flower City Phase 1',
+    },
+  });
 
+  // Auto-fill user information
   useEffect(() => {
     if (user) {
       if (user.displayName) setValue('name', user.displayName);
@@ -31,13 +40,64 @@ export default function BookingForm({ compact = false }) {
     }
   }, [user, setValue]);
 
+  // Read saved estimator plan from sessionStorage or custom events
+  useEffect(() => {
+    const loadSavedPlan = () => {
+      try {
+        const saved = sessionStorage.getItem('estimatorPlan');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setEstimatorPlan(parsed);
+          if (parsed.katha) {
+            setValue('plotSize', `${parsed.katha} Katha`);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    loadSavedPlan();
+
+    const handleApplyPlan = (e) => {
+      if (e.detail) {
+        setEstimatorPlan(e.detail);
+        if (e.detail.katha) {
+          setValue('plotSize', `${e.detail.katha} Katha`);
+        }
+      }
+    };
+
+    window.addEventListener('applyEstimatorPlan', handleApplyPlan);
+    return () => window.removeEventListener('applyEstimatorPlan', handleApplyPlan);
+  }, [setValue]);
+
+  const removeEstimatorPlan = () => {
+    setEstimatorPlan(null);
+    try {
+      sessionStorage.removeItem('estimatorPlan');
+    } catch {
+      // ignore
+    }
+  };
+
   const onSubmit = async (data) => {
     setSubmitError('');
     try {
-      await submitBooking(data);
+      const payload = {
+        ...data,
+        project: data.project || 'Lake Valley Flower City Phase 1',
+        estimatorDetails: estimatorPlan || undefined,
+      };
+
+      await submitBooking(payload);
+      toast.success('Booking request submitted successfully!');
       reset();
+      setEstimatorPlan(null);
+      sessionStorage.removeItem('estimatorPlan');
     } catch (err) {
       setSubmitError(err.message || 'Failed to submit. Please try again.');
+      toast.error(err.message || 'Submission failed');
     }
   };
 
@@ -64,13 +124,45 @@ export default function BookingForm({ compact = false }) {
             {isSubmitSuccessful && !submitError && (
               <div className="flex items-center gap-3 p-4 rounded-xl bg-emerald-brand/10 text-emerald-brand">
                 <CheckCircle size={20} />
-                <p className="text-sm font-medium">Thank you! We'll contact you shortly.</p>
+                <p className="text-sm font-medium">Thank you! Your booking request has been received and added to your profile.</p>
               </div>
             )}
             {submitError && (
               <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 text-red-500">
                 <AlertCircle size={20} />
                 <p className="text-sm font-medium">{submitError}</p>
+              </div>
+            )}
+
+            {/* Estimator Plan Badge */}
+            {estimatorPlan && (
+              <div className="p-4 rounded-2xl bg-emerald-brand/10 border border-emerald-brand/30 relative">
+                <button
+                  type="button"
+                  onClick={removeEstimatorPlan}
+                  className="absolute top-3 right-3 text-slate-400 hover:text-red-500 transition-colors p-1"
+                  title="Remove estimator plan"
+                >
+                  <X size={16} />
+                </button>
+                <div className="flex items-center gap-2 mb-2 text-emerald-brand font-bold text-xs uppercase tracking-wider">
+                  <Calculator size={16} />
+                  International Investment Estimator Plan Included
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-400 block">Plot Size</span>
+                    <span className="font-semibold text-deep-green dark:text-white">{estimatorPlan.katha} Katha</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Down Payment ({estimatorPlan.downPaymentPercent}%)</span>
+                    <span className="font-semibold text-emerald-brand">{estimatorPlan.formattedDownPayment}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Monthly ({estimatorPlan.months} Mos)</span>
+                    <span className="font-semibold text-gold">{estimatorPlan.formattedMonthly}</span>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -136,9 +228,7 @@ export default function BookingForm({ compact = false }) {
                   id="project"
                   {...register('project', { required: 'Please select a project' })}
                   className={inputClass}
-                  defaultValue=""
                 >
-                  <option value="" disabled>Select a project</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.title}>{p.title}</option>
                   ))}
@@ -151,7 +241,7 @@ export default function BookingForm({ compact = false }) {
                 <label htmlFor="plotSize" className="block text-sm font-medium text-deep-green dark:text-white mb-1.5">
                   Plot Size
                 </label>
-                <select id="plotSize" {...register('plotSize')} className={inputClass} defaultValue="">
+                <select id="plotSize" {...register('plotSize')} className={inputClass}>
                   <option value="">Select size (optional)</option>
                   {PLOT_SIZES.map((size) => (
                     <option key={size} value={size}>{size}</option>
@@ -163,14 +253,14 @@ export default function BookingForm({ compact = false }) {
             {/* Message */}
             <div>
               <label htmlFor="message" className="block text-sm font-medium text-deep-green dark:text-white mb-1.5">
-                Message
+                Message / Custom Requirements
               </label>
               <textarea
                 id="message"
                 rows={4}
                 {...register('message')}
                 className={`${inputClass} resize-none`}
-                placeholder="Tell us about your requirements..."
+                placeholder="Tell us about your requirements or preferred site visit dates..."
               />
             </div>
 

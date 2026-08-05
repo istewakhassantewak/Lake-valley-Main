@@ -105,6 +105,15 @@ export async function getIdToken(forceRefresh = false) {
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function uploadProfileImage(file, folder = 'avatars') {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
     throw new Error('Only JPEG, PNG, and WebP images are allowed');
@@ -116,11 +125,23 @@ export async function uploadProfileImage(file, folder = 'avatars') {
   const user = auth.currentUser;
   if (!user) throw new Error('Not authenticated');
 
-  const ext = file.name.split('.').pop() || 'jpg';
-  const storageRef = ref(storage, `${folder}/${user.uid}/${Date.now()}.${ext}`);
-  await uploadBytes(storageRef, file, { contentType: file.type });
-  const url = await getDownloadURL(storageRef);
-  await updateProfile(user, { photoURL: url });
+  let url = '';
+  try {
+    const ext = file.name.split('.').pop() || 'jpg';
+    const storageRef = ref(storage, `${folder}/${user.uid}/${Date.now()}.${ext}`);
+    await uploadBytes(storageRef, file, { contentType: file.type });
+    url = await getDownloadURL(storageRef);
+  } catch (storageError) {
+    console.warn('Firebase Storage upload failed, converting to data URL fallback:', storageError);
+    url = await fileToDataUrl(file);
+  }
+
+  try {
+    await updateProfile(user, { photoURL: url });
+  } catch (err) {
+    console.warn('Firebase Auth updateProfile photoURL failed:', err);
+  }
+
   return url;
 }
 
@@ -135,10 +156,15 @@ export async function uploadBannerImage(file) {
   const user = auth.currentUser;
   if (!user) throw new Error('Not authenticated');
 
-  const ext = file.name.split('.').pop() || 'jpg';
-  const storageRef = ref(storage, `banners/${user.uid}/${Date.now()}.${ext}`);
-  await uploadBytes(storageRef, file, { contentType: file.type });
-  return getDownloadURL(storageRef);
+  try {
+    const ext = file.name.split('.').pop() || 'jpg';
+    const storageRef = ref(storage, `banners/${user.uid}/${Date.now()}.${ext}`);
+    await uploadBytes(storageRef, file, { contentType: file.type });
+    return await getDownloadURL(storageRef);
+  } catch (err) {
+    console.warn('Firebase Storage banner upload failed, converting to data URL fallback:', err);
+    return await fileToDataUrl(file);
+  }
 }
 
 export async function linkPasswordAccount(newPassword) {

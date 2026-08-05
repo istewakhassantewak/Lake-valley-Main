@@ -13,6 +13,7 @@ import {
   XCircle,
   Shield,
   Trash2,
+  Calculator,
 } from 'lucide-react';
 import ProtectedRoute from '../../components/Shared/ProtectedRoute';
 import { useAuth } from '../../context/AuthContext';
@@ -32,7 +33,9 @@ import {
   removeProfileImage,
   linkPasswordAccount,
   logOut as firebaseLogOut,
+  auth,
 } from '../../firebase';
+import { updateProfile as updateFirebaseProfile } from 'firebase/auth';
 import Button from '../../components/Shared/Button';
 import PasswordInput from '../../components/Shared/PasswordInput';
 import SectionHeading from '../../components/Shared/SectionHeading';
@@ -54,7 +57,7 @@ const BOOKING_FILTERS = [
 ];
 
 function ProfileContent() {
-  const { user: authUser, logout } = useAuth();
+  const { user: authUser, logout, updateAuthUser } = useAuth();
   const toast = useToast();
   const fileInputRef = useRef(null);
   const bannerInputRef = useRef(null);
@@ -64,6 +67,7 @@ function ProfileContent() {
   const [activeTab, setActiveTab] = useState('overview');
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [form, setForm] = useState({});
 
   const [bookings, setBookings] = useState([]);
@@ -86,8 +90,9 @@ function ProfileContent() {
   const loadProfile = useCallback(async () => {
     try {
       const data = await getProfile();
-      setProfile(data.user || data);
-      setForm(data.user || data);
+      const loadedUser = data.user || data;
+      setProfile(loadedUser);
+      setForm(loadedUser);
     } catch {
       setProfile({
         displayName: authUser?.displayName,
@@ -143,12 +148,23 @@ function ProfileContent() {
         bio: form.bio,
         socialLinks: form.socialLinks || {},
       });
-      setProfile(data.user);
-      setForm(data.user);
+
+      if (auth.currentUser && form.displayName && form.displayName !== auth.currentUser.displayName) {
+        try {
+          await updateFirebaseProfile(auth.currentUser, { displayName: form.displayName });
+        } catch {
+          // ignore firebase sync errors
+        }
+      }
+
+      const updatedUser = data.user || data;
+      setProfile(updatedUser);
+      setForm(updatedUser);
+      if (updateAuthUser) updateAuthUser({ displayName: updatedUser.displayName, photoURL: updatedUser.photoURL });
       setEditing(false);
       toast.success('Profile updated successfully');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Failed to update profile');
     } finally {
       setSaving(false);
     }
@@ -157,26 +173,35 @@ function ProfileContent() {
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPhotoUploading(true);
     try {
       const url = await uploadProfileImage(file);
       await updateProfile({ photoURL: url });
       setProfile((p) => ({ ...p, photoURL: url }));
+      if (updateAuthUser) updateAuthUser({ photoURL: url });
       toast.success('Profile picture updated');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Failed to update photo');
+    } finally {
+      setPhotoUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const handleBannerUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setSaving(true);
     try {
       const url = await uploadBannerImage(file);
       await updateProfile({ bannerURL: url });
       setProfile((p) => ({ ...p, bannerURL: url }));
-      toast.success('Banner updated');
+      toast.success('Banner image updated');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Failed to update banner');
+    } finally {
+      setSaving(false);
+      if (bannerInputRef.current) bannerInputRef.current.value = '';
     }
   };
 
@@ -217,13 +242,17 @@ function ProfileContent() {
   };
 
   const handleRemovePhoto = async () => {
+    setPhotoUploading(true);
     try {
       await removeProfileImage();
       await updateProfile({ photoURL: '' });
       setProfile((p) => ({ ...p, photoURL: '' }));
+      if (updateAuthUser) updateAuthUser({ photoURL: '' });
       toast.success('Custom profile picture removed');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Failed to remove photo');
+    } finally {
+      setPhotoUploading(false);
     }
   };
 
@@ -253,14 +282,19 @@ function ProfileContent() {
   };
 
   const handleDeleteAccount = async () => {
-    if (!window.confirm('Are you sure? This will deactivate your account.')) return;
+    if (!window.confirm('Are you sure? This will deactivate your account and remove profile data.')) return;
     try {
       await deleteAccount();
+      try {
+        await removeProfileImage();
+      } catch {
+        // ignore
+      }
       await firebaseLogOut();
       logout();
       toast.info('Account deleted');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Failed to delete account');
     }
   };
 
@@ -316,12 +350,18 @@ function ProfileContent() {
                     <User size={36} className="text-emerald-brand" />
                   </div>
                 )}
+                {photoUploading && (
+                  <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center text-white text-xs font-medium">
+                    Updating…
+                  </div>
+                )}
                 <div className="absolute bottom-0 right-0 flex gap-1">
                   {profile?.photoURL && (
                     <button
                       type="button"
                       onClick={handleRemovePhoto}
-                      className="p-1.5 rounded-full bg-red-500 text-white shadow-lg hover:bg-red-600 transition-colors"
+                      disabled={photoUploading}
+                      className="p-1.5 rounded-full bg-red-500 text-white shadow-lg hover:bg-red-600 transition-colors disabled:opacity-50"
                       title="Remove custom photo"
                       aria-label="Remove custom profile picture"
                     >
@@ -331,7 +371,8 @@ function ProfileContent() {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors"
+                    disabled={photoUploading}
+                    className="p-1.5 rounded-full bg-emerald-brand text-white shadow-lg hover:bg-deep-green transition-colors disabled:opacity-50"
                     aria-label="Upload profile picture"
                   >
                     <Camera size={14} />
@@ -581,33 +622,68 @@ function ProfileContent() {
               ) : (
                 <ul className="space-y-3">
                   {bookings.map((b) => (
-                    <li key={b._id} className="p-4 rounded-xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
+                    <li key={b._id || b.bookingId} className="p-4 rounded-xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark space-y-2">
                       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
                         <div>
-                          <p className="font-medium text-deep-green dark:text-white">{b.project}</p>
-                          <p className="text-xs text-slate-500 mt-1">
-                            ID: {b.bookingId || b._id?.slice(-8)} · {b.plotSize || 'Size N/A'} · {new Date(b.createdAt).toLocaleDateString()}
+                          <p className="font-semibold text-deep-green dark:text-white">{b.project || 'Lake Valley Flower City'}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            ID: <span className="font-mono text-emerald-brand">{b.bookingId || b._id?.slice(-8)}</span> · Plot Size: {b.plotSize || 'N/A'} · Requested on {new Date(b.createdAt || Date.now()).toLocaleDateString()}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-1 rounded-full bg-emerald-brand/10 text-emerald-brand capitalize">
+                          <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-brand/10 text-emerald-brand font-medium capitalize">
                             {b.status?.replace(/_/g, ' ')}
                           </span>
                           {b.paymentStatus && b.paymentStatus !== 'not_applicable' && (
-                            <span className="text-xs px-2 py-1 rounded-full bg-gold/10 text-gold capitalize">
+                            <span className="text-xs px-2 py-1 rounded-full bg-gold/10 text-gold font-medium capitalize">
                               {b.paymentStatus}
                             </span>
                           )}
                         </div>
                       </div>
-                      {b.message && <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">{b.message}</p>}
+
+                      {/* International Investment Estimator Details */}
+                      {b.estimatorDetails && (b.estimatorDetails.katha || b.estimatorDetails.formattedTotal || b.estimatorDetails.totalPriceUSD > 0) && (
+                        <div className="p-3 rounded-xl bg-emerald-brand/5 border border-emerald-brand/15 text-xs space-y-1.5 mt-2">
+                          <div className="flex items-center gap-1.5 font-bold text-emerald-brand uppercase tracking-wider text-[11px]">
+                            <Calculator size={14} />
+                            International Investment Estimator Details
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-slate-700 dark:text-slate-300">
+                            <div>
+                              <span className="text-slate-400 block text-[10px]">Plot Size</span>
+                              <span className="font-semibold">{b.estimatorDetails.katha ? `${b.estimatorDetails.katha} Katha` : b.plotSize || '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px]">Down Payment ({b.estimatorDetails.downPaymentPercent || 0}%)</span>
+                              <span className="font-semibold text-emerald-brand">
+                                {b.estimatorDetails.formattedDownPayment || (b.estimatorDetails.downPaymentUSD ? `$${b.estimatorDetails.downPaymentUSD}` : '—')}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px]">Monthly ({b.estimatorDetails.months || 0} Mos)</span>
+                              <span className="font-semibold text-gold">
+                                {b.estimatorDetails.formattedMonthly || (b.estimatorDetails.monthlyInstallmentUSD ? `$${b.estimatorDetails.monthlyInstallmentUSD}/mo` : '—')}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {b.message && (
+                        <p className="text-xs text-slate-600 dark:text-slate-400 bg-white/50 dark:bg-black/10 p-2.5 rounded-lg border border-slate-200/50 dark:border-slate-800">
+                          <span className="font-semibold text-slate-500">Note: </span>
+                          {b.message}
+                        </p>
+                      )}
+
                       {!['cancelled', 'closed'].includes(b.status) && (
                         <button
                           type="button"
-                          onClick={() => handleCancelBooking(b._id)}
-                          className="mt-3 text-xs text-red-500 hover:underline flex items-center gap-1"
+                          onClick={() => handleCancelBooking(b._id || b.bookingId)}
+                          className="pt-1 text-xs text-red-500 hover:underline flex items-center gap-1 font-medium transition-colors"
                         >
-                          <XCircle size={14} /> Cancel booking
+                          <XCircle size={14} /> Cancel booking request
                         </button>
                       )}
                     </li>

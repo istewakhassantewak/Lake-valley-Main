@@ -71,8 +71,29 @@ function getBookings() {
   return bookings.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
-function getUserBookings(userId) {
-  return getBookings().filter((booking) => booking.userId === userId);
+function getUserBookings(query) {
+  const allBookings = getBookings();
+  if (!query) return [];
+
+  let uid = '';
+  let email = '';
+  let mongoId = '';
+
+  if (typeof query === 'string') {
+    uid = query;
+    mongoId = query;
+  } else if (typeof query === 'object') {
+    uid = query.firebaseUid || '';
+    email = (query.email || '').toLowerCase();
+    mongoId = query.mongoId || '';
+  }
+
+  return allBookings.filter((b) => {
+    if (uid && (b.userFirebaseUid === uid || b.userId === uid)) return true;
+    if (mongoId && b.userId === mongoId) return true;
+    if (email && b.email && b.email.toLowerCase() === email) return true;
+    return false;
+  });
 }
 
 module.exports = {

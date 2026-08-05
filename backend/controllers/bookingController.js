@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Booking = require('../models/Booking');
 const notify = require('../utils/notify');
 const fallbackStore = require('../utils/fallbackStore');
@@ -9,12 +10,12 @@ exports.createBooking = async (req, res) => {
     const name = sanitizeString(req.body.name, 100);
     const phone = sanitizeString(req.body.phone, 20);
     const email = sanitizeString(req.body.email, 100).toLowerCase();
-    const project = sanitizeString(req.body.project, 100);
+    const project = sanitizeString(req.body.project || 'Lake Valley Flower City', 100);
     const plotSize = sanitizeString(req.body.plotSize || '', 50);
-    const message = sanitizeString(req.body.message || '', 1000);
+    const message = sanitizeString(req.body.message || '', 2000);
 
-    if (!name || !phone || !email || !project) {
-      return error(res, 'name, phone, email and project are required', 400);
+    if (!name || !phone || !email) {
+      return error(res, 'Name, phone number, and email address are required', 400);
     }
     if (!isValidEmail(email)) {
       return error(res, 'Invalid email address', 400);
@@ -23,8 +24,47 @@ exports.createBooking = async (req, res) => {
       return error(res, 'Invalid phone number', 400);
     }
 
-    const bookingData = { name, phone, email, project, plotSize, message };
-    if (req.user) bookingData.userId = req.user._id;
+    // Process International Investment Estimator details if present
+    let estimatorDetails = null;
+    const est = req.body.estimatorDetails || req.body;
+    if (est && (est.katha || est.totalPriceUSD || est.formattedTotal)) {
+      estimatorDetails = {
+        katha: Number(est.katha) || 0,
+        downPaymentPercent: Number(est.downPaymentPercent) || 0,
+        months: Number(est.months) || 0,
+        totalPriceUSD: Number(est.totalPriceUSD) || 0,
+        downPaymentUSD: Number(est.downPaymentUSD) || 0,
+        monthlyInstallmentUSD: Number(est.monthlyInstallmentUSD) || 0,
+        currencyCode: sanitizeString(est.currencyCode || 'USD', 10),
+        formattedTotal: sanitizeString(est.formattedTotal || '', 50),
+        formattedDownPayment: sanitizeString(est.formattedDownPayment || '', 50),
+        formattedMonthly: sanitizeString(est.formattedMonthly || '', 50),
+      };
+    }
+
+    const bookingData = {
+      name,
+      phone,
+      email,
+      project: project || 'Lake Valley Flower City',
+      plotSize,
+      message,
+      estimatorDetails,
+    };
+
+    if (req.user) {
+      if (req.user.firebaseUid) {
+        bookingData.userFirebaseUid = req.user.firebaseUid;
+      } else if (req.firebaseUser?.uid) {
+        bookingData.userFirebaseUid = req.firebaseUser.uid;
+      } else if (typeof req.user._id === 'string' && req.user._id) {
+        bookingData.userFirebaseUid = req.user._id;
+      }
+
+      if (req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+        bookingData.userId = req.user._id;
+      }
+    }
 
     let booking;
     try {
@@ -36,11 +76,16 @@ exports.createBooking = async (req, res) => {
 
     notify(
       `New booking request: ${project}`,
-      `Name: ${name}\nPhone: ${phone}\nEmail: ${email}\nProject: ${project}\nPlot size: ${plotSize || '—'}\nMessage: ${message || '—'}`
+      `Name: ${name}\nPhone: ${phone}\nEmail: ${email}\nProject: ${project}\nPlot size: ${plotSize || '—'}\nMessage: ${message || '—'}${
+        estimatorDetails
+          ? `\n\n--- International Investment Estimator Breakdown ---\nKatha: ${estimatorDetails.katha}\nDown Payment: ${estimatorDetails.downPaymentPercent}%\nTenure: ${estimatorDetails.months} Months\nTotal Price: ${estimatorDetails.formattedTotal || estimatorDetails.totalPriceUSD}\nDown Payment: ${estimatorDetails.formattedDownPayment || estimatorDetails.downPaymentUSD}\nMonthly: ${estimatorDetails.formattedMonthly || estimatorDetails.monthlyInstallmentUSD}`
+          : ''
+      }`
     );
 
-    return success(res, { message: 'Booking received', booking }, 201);
+    return success(res, { message: 'Booking request received successfully', booking }, 201);
   } catch (err) {
+    console.error('Create booking error:', err);
     return error(res, 'Failed to save booking', 500, err.message);
   }
 };
@@ -56,12 +101,32 @@ exports.getBookings = async (req, res) => {
 
 exports.cancelBooking = async (req, res) => {
   try {
-    const booking = await Booking.findById(req.params.id);
+    const { id } = req.params;
+    let booking = null;
+
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      booking = await Booking.findById(id);
+    }
+
+    if (!booking) {
+      const all = fallbackStore.getBookings();
+      booking = all.find((b) => b._id === id || b.bookingId === id || b.id === id);
+    }
+
     if (!booking) {
       return error(res, 'Booking not found', 404);
     }
 
-    if (!req.user || !booking.userId || booking.userId.toString() !== req.user._id.toString()) {
+    // Verify ownership via userId, userFirebaseUid, or email
+    const userEmail = (req.user?.email || req.firebaseUser?.email || '').toLowerCase();
+    const userUid = req.user?.firebaseUid || req.firebaseUser?.uid || (typeof req.user?._id === 'string' ? req.user._id : '');
+    const userMongoId = (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) ? req.user._id.toString() : '';
+
+    const matchesUid = userUid && booking.userFirebaseUid === userUid;
+    const matchesMongoId = userMongoId && booking.userId && booking.userId.toString() === userMongoId;
+    const matchesEmail = userEmail && booking.email && booking.email.toLowerCase() === userEmail;
+
+    if (!matchesUid && !matchesMongoId && !matchesEmail) {
       return error(res, 'Not authorized to cancel this booking', 403);
     }
 
@@ -72,8 +137,19 @@ exports.cancelBooking = async (req, res) => {
       return error(res, 'Completed bookings cannot be cancelled', 400);
     }
 
-    booking.status = 'cancelled';
-    await booking.save();
+    if (booking.save && typeof booking.save === 'function') {
+      booking.status = 'cancelled';
+      await booking.save();
+    } else {
+      booking.status = 'cancelled';
+      // update fallbackStore if needed
+      const allBookings = fallbackStore.getBookings();
+      const item = allBookings.find((b) => b._id === id || b.bookingId === id);
+      if (item) {
+        item.status = 'cancelled';
+        item.updatedAt = new Date().toISOString();
+      }
+    }
 
     return success(res, { message: 'Booking cancelled', booking });
   } catch (err) {
