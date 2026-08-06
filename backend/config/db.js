@@ -1,6 +1,9 @@
 const mongoose = require('mongoose');
 
 async function connectDB() {
+  if (mongoose.connection && mongoose.connection.readyState >= 1) {
+    return;
+  }
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     console.warn('MONGODB_URI is not set. Database operating in fallback mode.');
