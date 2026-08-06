@@ -1,28 +1,22 @@
-import { createRequire } from 'module';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
 
-const require = createRequire(import.meta.url);
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import connectDB from '../backend/config/db.js';
+import firebasePkg from '../backend/config/firebase.js';
+import bookingRoutes from '../backend/routes/bookingRoutes.js';
+import contactRoutes from '../backend/routes/contactRoutes.js';
+import userRoutes from '../backend/routes/userRoutes.js';
+import errorHandler from '../backend/middleware/errorHandler.js';
 
-const express = require('express');
-const cors = require('cors');
-const helmet = require('helmet');
-const compression = require('compression');
-const rateLimit = require('express-rate-limit');
-
-const connectDB = require('../backend/config/db');
-const { initFirebase } = require('../backend/config/firebase');
-const bookingRoutes = require('../backend/routes/bookingRoutes');
-const contactRoutes = require('../backend/routes/contactRoutes');
-const userRoutes = require('../backend/routes/userRoutes');
-const errorHandler = require('../backend/middleware/errorHandler');
+const { initFirebase } = firebasePkg;
 
 const app = express();
 app.set('trust proxy', 1);
 
-// --- Security & performance middleware ---
+// Security & performance middleware
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -58,7 +52,7 @@ const apiLimiter = rateLimit({
 });
 app.use(['/api', '/'], apiLimiter);
 
-// Middleware to ensure DB and Firebase connections are initiated
+// Connect DB & Firebase middleware
 app.use(async (req, res, next) => {
   try {
     await connectDB();
