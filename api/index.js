@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 
-import connectDB from '../backend/config/db.js';
+import connectDB, { getDbStatus } from '../backend/config/db.js';
 import firebasePkg from '../backend/config/firebase.js';
 import bookingRoutes from '../backend/routes/bookingRoutes.js';
 import contactRoutes from '../backend/routes/contactRoutes.js';
@@ -68,8 +68,15 @@ app.use(async (req, res, next) => {
 });
 
 // API Routes
-app.all('/api/health', (req, res) => res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() }));
-app.all('/health', (req, res) => res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() }));
+app.all(['/api/health', '/health'], (req, res) => {
+  const dbStatus = getDbStatus();
+  res.json({
+    success: true,
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    database: dbStatus,
+  });
+});
 
 app.use('/api/bookings', bookingRoutes);
 app.use('/bookings', bookingRoutes);

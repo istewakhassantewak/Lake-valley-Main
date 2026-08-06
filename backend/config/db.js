@@ -9,19 +9,25 @@ if (mongoose.connection) {
   });
 }
 
+function getSanitizedUri() {
+  let uri = process.env.MONGODB_URI || process.env.MONGO_URI || '';
+  uri = uri.trim().replace(/^["']|["']$/g, '');
+  return uri;
+}
+
 async function connectDB() {
   if (mongoose.connection && mongoose.connection.readyState === 1) {
     return mongoose.connection;
   }
 
-  const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
+  const uri = getSanitizedUri();
   if (!uri) {
-    console.warn('MONGODB_URI / MONGO_URI is not set. Operating in fallback mode.');
+    console.warn('[DB] MONGODB_URI / MONGO_URI is not set in Vercel environment variables. System operates in memory fallback mode.');
     return null;
   }
 
   if (uri.includes('<password>') || uri.includes('<username>') || uri.includes('<db_password>')) {
-    console.warn('MONGODB_URI contains unreplaced placeholder (<password>). Please update MONGODB_URI in Vercel settings with your actual MongoDB Atlas password.');
+    console.warn('[DB] MONGODB_URI contains unreplaced placeholder (e.g. <password>). Please update MONGODB_URI in Vercel settings with your actual MongoDB Atlas password.');
     return null;
   }
 
@@ -36,14 +42,14 @@ async function connectDB() {
         socketTimeoutMS: 30000,
       })
       .then((m) => {
-        console.log('MongoDB connected successfully');
+        console.log('[DB] MongoDB connected successfully');
         return m;
       })
       .catch((err) => {
         cachedPromise = null;
-        console.error('MongoDB connection error:', err.message);
+        console.error('[DB] Connection error:', err.message);
         if (err.message && err.message.includes('Authentication failed')) {
-          console.warn('MongoDB Authentication Failed. Please verify your database username and password in MONGODB_URI on Vercel environment variables.');
+          console.warn('[DB] Authentication Failed. Please verify database user/password in MONGODB_URI in Vercel Environment Variables.');
         }
         try {
           mongoose.disconnect();
@@ -60,7 +66,7 @@ async function connectDB() {
       cachedPromise = null;
     }
   } catch (err) {
-    console.warn('connectDB promise caught error:', err.message);
+    console.warn('[DB] connectDB promise rejected:', err.message);
     cachedPromise = null;
     try {
       mongoose.disconnect();
@@ -72,4 +78,37 @@ async function connectDB() {
   return mongoose.connection;
 }
 
+function getDbStatus() {
+  const uri = getSanitizedUri();
+  const stateMap = {
+    0: 'disconnected',
+    1: 'connected',
+    2: 'connecting',
+    3: 'disconnecting',
+  };
+  const state = mongoose.connection ? stateMap[mongoose.connection.readyState] || 'disconnected' : 'disconnected';
+  
+  if (!uri) {
+    return {
+      connected: false,
+      state: 'missing_env',
+      message: 'MONGODB_URI variable is not set on Vercel. Please add MONGODB_URI to Vercel Environment Variables.',
+    };
+  }
+  if (uri.includes('<password>')) {
+    return {
+      connected: false,
+      state: 'placeholder_password',
+      message: 'MONGODB_URI contains <password> placeholder. Replace with your actual database password in Vercel Environment Variables.',
+    };
+  }
+
+  return {
+    connected: state === 'connected',
+    state,
+    message: state === 'connected' ? 'MongoDB is connected.' : 'MongoDB is not connected. Check MONGODB_URI credentials and MongoDB Atlas IP Network Access (allow 0.0.0.0/0 on Vercel).',
+  };
+}
+
 module.exports = connectDB;
+module.exports.getDbStatus = getDbStatus;
