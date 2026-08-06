@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const connectDB = require('../config/db');
 const ContactMessage = require('../models/ContactMessage');
 const notify = require('../utils/notify');
 const fallbackStore = require('../utils/fallbackStore');
@@ -13,7 +14,9 @@ function buildContactMessagePayload(req) {
   const payload = { name, email, subject, message };
 
   if (req.user) {
-    payload.userId = req.user._id;
+    if (req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+      payload.userId = req.user._id;
+    }
     if (req.user.email) payload.userEmail = req.user.email;
     if (req.user.displayName) payload.userName = req.user.displayName;
   }
@@ -35,14 +38,20 @@ exports.createMessage = async (req, res) => {
       return error(res, 'Invalid email address', 400);
     }
 
+    try {
+      await connectDB();
+    } catch (dbConnectErr) {
+      console.warn('connectDB failed in createMessage:', dbConnectErr.message);
+    }
+
     let contactMessage = null;
 
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
       try {
         contactMessage = await ContactMessage.create(payload);
       } catch (dbError) {
-        contactMessage = fallbackStore.addContactMessage(payload);
         console.warn('MongoDB save failed, used fallback storage:', dbError.message);
+        contactMessage = fallbackStore.addContactMessage(payload);
       }
     } else {
       contactMessage = fallbackStore.addContactMessage(payload);
@@ -58,24 +67,40 @@ exports.createMessage = async (req, res) => {
 };
 
 exports.getMessages = async (req, res) => {
-  if (mongoose.connection.readyState === 1) {
+  try {
+    await connectDB();
+  } catch {
+    // proceed
+  }
+  if (mongoose.connection && mongoose.connection.readyState === 1) {
     try {
       const messages = await ContactMessage.find().sort({ createdAt: -1 });
       return success(res, { messages });
-    } catch {
-      // fallback
+    } catch (err) {
+      console.warn('MongoDB getMessages error:', err.message);
     }
   }
   return success(res, { messages: fallbackStore.getContactMessages() });
 };
 
 exports.getMyMessages = async (req, res) => {
-  if (mongoose.connection.readyState === 1 && req.user?._id) {
+  try {
+    await connectDB();
+  } catch {
+    // proceed
+  }
+  if (mongoose.connection && mongoose.connection.readyState === 1) {
     try {
-      const messages = await ContactMessage.find({ userId: req.user._id }).sort({ createdAt: -1 });
+      let query = {};
+      if (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+        query = { userId: req.user._id };
+      } else if (req.user?.email) {
+        query = { email: req.user.email.toLowerCase() };
+      }
+      const messages = await ContactMessage.find(query).sort({ createdAt: -1 });
       return success(res, { messages });
-    } catch {
-      // fallback
+    } catch (err) {
+      console.warn('MongoDB getMyMessages error:', err.message);
     }
   }
   const identifier = req.user?._id ? req.user._id.toString() : (req.user?.email || '');

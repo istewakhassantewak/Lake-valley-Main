@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const connectDB = require('../config/db');
 const User = require('../models/User');
 const { sanitizeString, isValidPhone, pickFields } = require('../utils/validate');
 const { success, error } = require('../utils/apiResponse');
@@ -61,16 +62,30 @@ exports.syncUser = async (req, res) => {
       updates.photoURL = typeof photoURL === 'string' ? photoURL.slice(0, 10000000) : photoURL;
     }
 
+    try {
+      await connectDB();
+    } catch (dbConnErr) {
+      console.warn('connectDB failed in syncUser:', dbConnErr.message);
+    }
+
     let user = null;
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
       try {
+        const userEmail = (req.firebaseUser.email || `${req.firebaseUser.uid}@placeholder.com`).toLowerCase();
         user = await User.findOneAndUpdate(
           { firebaseUid: req.firebaseUser.uid },
-          { $set: updates },
-          { new: true, upsert: true }
+          {
+            $set: updates,
+            $setOnInsert: {
+              firebaseUid: req.firebaseUser.uid,
+              email: userEmail,
+              provider: req.firebaseUser.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
+            },
+          },
+          { new: true, upsert: true, setDefaultsOnInsert: true }
         );
-      } catch {
-        // MongoDB query failed or not ready
+      } catch (dbErr) {
+        console.warn('MongoDB syncUser failed:', dbErr.message);
       }
     }
 
@@ -187,11 +202,26 @@ exports.updateProfile = async (req, res) => {
     const mongoose = require('mongoose');
     let updatedUser = null;
 
+    try {
+      await connectDB();
+    } catch (dbConnErr) {
+      console.warn(`[DIAGNOSTIC:${diagnosticId}] connectDB failed in updateProfile:`, dbConnErr.message);
+    }
+
     const mongoOp = {};
     if (Object.keys(updates).length > 0) mongoOp.$set = updates;
     if (Object.keys(unsets).length > 0) mongoOp.$unset = unsets;
 
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
+      const uid = req.user?.firebaseUid || req.firebaseUser?.uid;
+      const userEmail = (req.firebaseUser?.email || req.user?.email || `${uid}@placeholder.com`).toLowerCase();
+
+      mongoOp.$setOnInsert = {
+        firebaseUid: uid,
+        email: userEmail,
+        provider: req.firebaseUser?.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
+      };
+
       if (req.user && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
         try {
           console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findByIdAndUpdate for _id: ${req.user._id}`);
@@ -220,14 +250,13 @@ exports.updateProfile = async (req, res) => {
         }
       }
 
-      if (!updatedUser && (req.user?.firebaseUid || req.firebaseUser?.uid)) {
-        const uid = req.user?.firebaseUid || req.firebaseUser?.uid;
+      if (!updatedUser && uid) {
         try {
           console.log(`[DIAGNOSTIC:${diagnosticId}] Executing findOneAndUpdate for firebaseUid: ${uid}`);
           updatedUser = await User.findOneAndUpdate(
             { firebaseUid: uid },
             mongoOp,
-            { new: true, upsert: true, runValidators: true }
+            { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
           );
           console.log(`[DIAGNOSTIC:${diagnosticId}] findOneAndUpdate result:`, updatedUser ? 'SUCCESS' : 'FAILED');
         } catch (dbErr) {
@@ -289,6 +318,12 @@ exports.getMyBookings = async (req, res) => {
     const fallbackStore = require('../utils/fallbackStore');
     const mongoose = require('mongoose');
 
+    try {
+      await connectDB();
+    } catch {
+      // proceed
+    }
+
     const userEmail = (req.user?.email || req.firebaseUser?.email || '').toLowerCase();
     const userFirebaseUid = req.user?.firebaseUid || req.firebaseUser?.uid || (typeof req.user?._id === 'string' ? req.user._id : '');
     const userMongoId = (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) ? req.user._id : null;
@@ -296,7 +331,7 @@ exports.getMyBookings = async (req, res) => {
     const { status, search } = req.query;
 
     let dbBookings = [];
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
       try {
         const Booking = require('../models/Booking');
         const orConditions = [];
@@ -381,7 +416,12 @@ exports.getMyBookings = async (req, res) => {
 exports.deleteAccount = async (req, res) => {
   try {
     const mongoose = require('mongoose');
-    if (mongoose.connection.readyState === 1 && req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
+    try {
+      await connectDB();
+    } catch {
+      // proceed
+    }
+    if (mongoose.connection && mongoose.connection.readyState === 1 && req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
       await User.findByIdAndUpdate(req.user._id, {
         accountStatus: 'deleted',
         displayName: 'Deleted User',

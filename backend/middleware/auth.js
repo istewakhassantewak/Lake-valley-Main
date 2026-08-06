@@ -1,28 +1,37 @@
 const mongoose = require('mongoose');
+const connectDB = require('../config/db');
 const { initFirebase } = require('../config/firebase');
 const User = require('../models/User');
 const fallbackStore = require('../utils/fallbackStore');
 
 async function upsertUserFromToken(decoded) {
-  if (mongoose.connection.readyState === 1) {
+  try {
+    await connectDB();
+  } catch (err) {
+    console.warn('connectDB failed in upsertUserFromToken:', err.message);
+  }
+
+  if (mongoose.connection && mongoose.connection.readyState === 1) {
     try {
       let user = await User.findOne({ firebaseUid: decoded.uid });
+      const userEmail = (decoded.email || `${decoded.uid}@placeholder.com`).toLowerCase();
       if (!user) {
         user = await User.create({
           firebaseUid: decoded.uid,
-          email: decoded.email || '',
-          displayName: decoded.name || '',
+          email: userEmail,
+          displayName: decoded.name || decoded.email?.split('@')[0] || 'User',
           photoURL: decoded.picture || '',
           provider: decoded.firebase?.sign_in_provider === 'google.com' ? 'google' : 'email',
           lastLoginAt: new Date(),
         });
       } else {
         user.lastLoginAt = new Date();
+        if (decoded.email && !user.email) user.email = decoded.email.toLowerCase();
         await user.save();
       }
       return user;
     } catch (err) {
-      console.warn('MongoDB user query failed, checking fallback store:', err.message);
+      console.warn('MongoDB user query/upsert failed in auth middleware:', err.message);
     }
   }
 

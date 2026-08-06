@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const connectDB = require('../config/db');
 const Booking = require('../models/Booking');
 const notify = require('../utils/notify');
 const fallbackStore = require('../utils/fallbackStore');
@@ -86,8 +87,14 @@ exports.createBooking = async (req, res) => {
       bookingData.userId = req.user._id;
     }
 
+    try {
+      await connectDB();
+    } catch (dbConnErr) {
+      console.warn('connectDB failed in createBooking:', dbConnErr.message);
+    }
+
     let booking;
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
       try {
         booking = await Booking.create(bookingData);
       } catch (dbError) {
@@ -115,7 +122,12 @@ exports.createBooking = async (req, res) => {
 };
 
 exports.getBookings = async (req, res) => {
-  if (mongoose.connection.readyState === 1) {
+  try {
+    await connectDB();
+  } catch {
+    // proceed
+  }
+  if (mongoose.connection && mongoose.connection.readyState === 1) {
     try {
       const bookings = await Booking.find().sort({ createdAt: -1 });
       return success(res, { bookings });
@@ -131,7 +143,13 @@ exports.cancelBooking = async (req, res) => {
     const { id } = req.params;
     let booking = null;
 
-    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
+    try {
+      await connectDB();
+    } catch {
+      // proceed
+    }
+
+    if (mongoose.connection && mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       try {
         booking = await Booking.findById(id);
       } catch {
