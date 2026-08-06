@@ -1,3 +1,11 @@
+import { createRequire } from 'module';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const require = createRequire(import.meta.url);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -50,7 +58,7 @@ const apiLimiter = rateLimit({
 });
 app.use(['/api', '/'], apiLimiter);
 
-// Ensure DB and Firebase are initialized for serverless calls
+// Middleware to ensure DB and Firebase connections are initiated
 app.use(async (req, res, next) => {
   try {
     await connectDB();
@@ -65,7 +73,7 @@ app.use(async (req, res, next) => {
   next();
 });
 
-// API Routes (handling both /api/* and /* paths for Vercel routing flexibility)
+// API Routes
 app.all('/api/health', (req, res) => res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() }));
 app.all('/health', (req, res) => res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() }));
 
@@ -78,11 +86,11 @@ app.use('/contact', contactRoutes);
 app.use('/api/users', userRoutes);
 app.use('/users', userRoutes);
 
-// 404 handler for API routes
+// 404 handler for unmatched API paths
 app.use('*', (req, res) => {
   res.status(404).json({ success: false, message: 'API route not found' });
 });
 
 app.use(errorHandler);
 
-module.exports = app;
+export default app;
