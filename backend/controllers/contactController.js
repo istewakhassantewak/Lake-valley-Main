@@ -7,7 +7,7 @@ const { success, error } = require('../utils/apiResponse');
 function buildContactMessagePayload(req) {
   const name = sanitizeString(req.body.name, 100);
   const email = sanitizeString(req.body.email, 100).toLowerCase();
-  const subject = sanitizeString(req.body.subject, 200);
+  const subject = sanitizeString(req.body.subject || 'General Inquiry', 200);
   const message = sanitizeString(req.body.message, 2000);
   const payload = { name, email, subject, message };
 
@@ -27,8 +27,8 @@ exports.createMessage = async (req, res) => {
     const payload = buildContactMessagePayload(req);
     const { name, email, subject, message } = payload;
 
-    if (!name || !email || !subject || !message) {
-      return error(res, 'name, email, subject and message are required', 400);
+    if (!name || !email || !message) {
+      return error(res, 'Name, email, and message are required', 400);
     }
     if (!isValidEmail(email)) {
       return error(res, 'Invalid email address', 400);
