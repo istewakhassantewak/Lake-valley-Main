@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const { sanitizeString, isValidPhone, pickFields } = require('../utils/validate');
 const { success, error } = require('../utils/apiResponse');

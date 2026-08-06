@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const ContactMessage = require('../models/ContactMessage');
 const notify = require('../utils/notify');
 const fallbackStore = require('../utils/fallbackStore');
@@ -34,37 +35,49 @@ exports.createMessage = async (req, res) => {
       return error(res, 'Invalid email address', 400);
     }
 
-    let contactMessage;
+    let contactMessage = null;
 
-    try {
-      contactMessage = await ContactMessage.create(payload);
-    } catch (dbError) {
+    if (mongoose.connection.readyState === 1) {
+      try {
+        contactMessage = await ContactMessage.create(payload);
+      } catch (dbError) {
+        contactMessage = fallbackStore.addContactMessage(payload);
+        console.warn('MongoDB save failed, used fallback storage:', dbError.message);
+      }
+    } else {
       contactMessage = fallbackStore.addContactMessage(payload);
-      console.warn('MongoDB save failed, used fallback storage:', dbError.message);
     }
 
     notify(`New contact message: ${subject}`, `Name: ${name}\nEmail: ${email}\n\n${message}`);
 
     return success(res, { message: 'Message received', contactMessage }, 201);
   } catch (err) {
+    console.error('Create message error:', err);
     return error(res, 'Failed to save message', 500, err.message);
   }
 };
 
 exports.getMessages = async (req, res) => {
-  try {
-    const messages = await ContactMessage.find().sort({ createdAt: -1 });
-    return success(res, { messages });
-  } catch {
-    return success(res, { messages: fallbackStore.getContactMessages() });
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const messages = await ContactMessage.find().sort({ createdAt: -1 });
+      return success(res, { messages });
+    } catch {
+      // fallback
+    }
   }
+  return success(res, { messages: fallbackStore.getContactMessages() });
 };
 
 exports.getMyMessages = async (req, res) => {
-  try {
-    const messages = await ContactMessage.find({ userId: req.user._id }).sort({ createdAt: -1 });
-    return success(res, { messages });
-  } catch {
-    return success(res, { messages: fallbackStore.getUserContactMessages(req.user._id.toString()) });
+  if (mongoose.connection.readyState === 1 && req.user?._id) {
+    try {
+      const messages = await ContactMessage.find({ userId: req.user._id }).sort({ createdAt: -1 });
+      return success(res, { messages });
+    } catch {
+      // fallback
+    }
   }
+  const identifier = req.user?._id ? req.user._id.toString() : (req.user?.email || '');
+  return success(res, { messages: fallbackStore.getUserContactMessages(identifier) });
 };
