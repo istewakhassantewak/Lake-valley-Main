@@ -48,13 +48,7 @@ function getContactMessages() {
 }
 
 function getUserContactMessages(userId) {
-  if (!userId) return [];
-  return getContactMessages().filter(
-    (message) =>
-      message.userId === userId ||
-      message.userFirebaseUid === userId ||
-      message.userEmail === userId
-  );
+  return getContactMessages().filter((message) => message.userId === userId);
 }
 
 function addBooking(booking) {

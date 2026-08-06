@@ -26,7 +26,7 @@ app.use(
   })
 );
 app.use(compression());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '10kb' }));
 
 const allowedOrigins = (process.env.CORS_ORIGIN || '')
   .split(',')

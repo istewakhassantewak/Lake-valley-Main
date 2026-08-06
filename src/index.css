@@ -67,23 +67,6 @@
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
-/* Light mode — darker slate text for better contrast */
-.text-slate-500 {
-  color: #64748b;
-}
-
-.text-slate-600 {
-  color: #475569;
-}
-
-.text-slate-700 {
-  color: #334155;
-}
-
-.border-slate-200 {
-  border-color: rgb(226 232 240 / 0.9);
-}
-
 * {
   box-sizing: border-box;
 }
@@ -111,17 +94,15 @@ body {
 
 /* Glass morphism utility */
 .glass {
-  background: rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.72);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgb(6 78 59 / 0.12);
-  box-shadow: 0 4px 24px rgb(6 78 59 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.3);
 }
 
 .dark .glass {
   background: rgb(15 26 23 / 0.75);
   border: 1px solid rgb(16 185 129 / 0.12);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
 .glass-dark {

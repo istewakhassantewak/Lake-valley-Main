@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { auth, onAuthStateChanged, logOut as firebaseLogOut } from '../firebase';
 import { syncUser } from '../api/userApi';
-import { getAuthProviders } from '../firebase';
 
 const AuthContext = createContext(null);
 
@@ -21,7 +20,6 @@ export function AuthProvider({ children }) {
           email: firebaseUser.email,
           displayName: firebaseUser.displayName,
           photoURL: firebaseUser.photoURL,
-          providers: getAuthProviders(),
         });
         try {
           const res = await syncUser({
@@ -34,7 +32,6 @@ export function AuthProvider({ children }) {
               ...prev,
               displayName: synced.displayName || prev?.displayName || firebaseUser.displayName,
               photoURL: synced.photoURL !== undefined ? synced.photoURL : (prev?.photoURL || firebaseUser.photoURL),
-              providers: getAuthProviders(),
             }));
           }
         } catch {

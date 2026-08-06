@@ -38,6 +38,7 @@ app.use(
 );
 app.use(compression());
 app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 app.use(
   cors({
@@ -45,6 +46,7 @@ app.use(
     credentials: true,
   })
 );
+app.options('*', cors());
 
 // Global API rate limit to mitigate broad DDoS/brute-force attacks
 const apiLimiter = rateLimit({
@@ -52,6 +54,7 @@ const apiLimiter = rateLimit({
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.method === 'OPTIONS',
   message: {
     success: false,
     message: 'Too many requests from this IP. Please try again after 15 minutes.',
@@ -65,6 +68,7 @@ const strictAuthLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.method === 'OPTIONS',
   message: {
     success: false,
     message: 'Too many authentication or form submission attempts. Please try again after 15 minutes.',
@@ -73,7 +77,7 @@ const strictAuthLimiter = rateLimit({
 app.use(['/api/users/sync', '/api/bookings', '/api/contact'], strictAuthLimiter);
 
 // --- API Routes ---
-app.get('/api/health', (req, res) =>
+app.all('/api/health', (req, res) =>
   res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() })
 );
 app.use('/api/bookings', bookingRoutes);
@@ -81,12 +85,21 @@ app.use('/api/contact', contactRoutes);
 app.use('/api/users', userRoutes);
 
 // 404 handler for API routes specifically
-app.use('/api/*', (req, res) =>
+app.all('/api/*', (req, res) =>
   res.status(404).json({ success: false, message: 'API route not found' })
 );
 
 // Global Express error handling middleware
 app.use(errorHandler);
+
+// Fallback handler for non-API POST/PUT requests to SPA routes (prevent 405 Method Not Allowed)
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api')) return next();
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.redirect(303, req.originalUrl || '/');
+  }
+  next();
+});
 
 // --- Vite middleware (Dev) / Static files (Production) ---
 async function startServer() {

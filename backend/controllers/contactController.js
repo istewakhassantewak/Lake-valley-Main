@@ -12,14 +12,7 @@ function buildContactMessagePayload(req) {
   const payload = { name, email, subject, message };
 
   if (req.user) {
-    const mongoose = require('mongoose');
-    // Only set userId if it's a valid ObjectId (MongoDB mode)
-    if (req.user._id && mongoose.Types.ObjectId.isValid(req.user._id)) {
-      payload.userId = req.user._id;
-    }
-    // Always store the Firebase UID for fallback matching
-    const firebaseUid = req.user.firebaseUid || req.firebaseUser?.uid || (typeof req.user._id === 'string' ? req.user._id : '');
-    if (firebaseUid) payload.userFirebaseUid = firebaseUid;
+    payload.userId = req.user._id;
     if (req.user.email) payload.userEmail = req.user.email;
     if (req.user.displayName) payload.userName = req.user.displayName;
   }
@@ -69,44 +62,9 @@ exports.getMessages = async (req, res) => {
 
 exports.getMyMessages = async (req, res) => {
   try {
-    const mongoose = require('mongoose');
-    const userMongoId = (req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id)) ? req.user._id : null;
-    const userFirebaseUid = req.user?.firebaseUid || req.firebaseUser?.uid || (typeof req.user?._id === 'string' ? req.user._id : '');
-    const userEmail = (req.user?.email || req.firebaseUser?.email || '').toLowerCase();
-
-    let dbMessages = [];
-    if (mongoose.connection.readyState === 1) {
-      try {
-        const orConditions = [];
-        if (userMongoId) orConditions.push({ userId: userMongoId });
-        if (userFirebaseUid) orConditions.push({ userFirebaseUid: userFirebaseUid });
-        if (userEmail) orConditions.push({ userEmail: userEmail });
-
-        if (orConditions.length > 0) {
-          dbMessages = await ContactMessage.find({ $or: orConditions }).sort({ createdAt: -1 });
-        }
-      } catch (dbErr) {
-        console.warn('MongoDB getMyMessages query failed, falling back:', dbErr.message);
-      }
-    }
-
-    const fbMessages = fallbackStore.getUserContactMessages(userFirebaseUid || userMongoId?.toString() || '');
-
-    // Merge and deduplicate
-    const seenIds = new Set();
-    const combined = [];
-    for (const m of [...dbMessages, ...fbMessages]) {
-      const mObj = m.toObject ? m.toObject() : m;
-      const key = mObj._id?.toString() || mObj.id;
-      if (key && !seenIds.has(key)) {
-        seenIds.add(key);
-        combined.push(mObj);
-      }
-    }
-
-    return success(res, { messages: combined });
-  } catch (err) {
-    console.error('getMyMessages error:', err);
-    return error(res, 'Failed to fetch messages', 500, err.message);
+    const messages = await ContactMessage.find({ userId: req.user._id }).sort({ createdAt: -1 });
+    return success(res, { messages });
+  } catch {
+    return success(res, { messages: fallbackStore.getUserContactMessages(req.user._id.toString()) });
   }
 };

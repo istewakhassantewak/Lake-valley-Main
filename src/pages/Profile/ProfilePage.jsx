@@ -32,11 +32,8 @@ import {
   changePassword,
   removeProfileImage,
   linkPasswordAccount,
-  linkGoogleAccount,
   logOut as firebaseLogOut,
   auth,
-  hasPasswordProvider,
-  getAuthProviders,
 } from '../../firebase';
 import { updateProfile as updateFirebaseProfile } from 'firebase/auth';
 import Button from '../../components/Shared/Button';
@@ -119,21 +116,6 @@ function ProfileContent() {
   const [linkPasswordVal, setLinkPasswordVal] = useState('');
   const [linkPasswordConfirm, setLinkPasswordConfirm] = useState('');
   const [linking, setLinking] = useState(false);
-  const [linkGoogleLoading, setLinkGoogleLoading] = useState(false);
-  const [hasPassword, setHasPassword] = useState(() => {
-    try {
-      return hasPasswordProvider();
-    } catch {
-      return false;
-    }
-  });
-  const [hasGoogle, setHasGoogle] = useState(() => {
-    try {
-      return getAuthProviders().includes('google.com');
-    } catch {
-      return false;
-    }
-  });
 
   const loadProfile = useCallback(async () => {
     try {
@@ -327,40 +309,11 @@ function ProfileContent() {
       toast.success('Password linked successfully! You can now sign in using Email/Password or Google.');
       setLinkPasswordVal('');
       setLinkPasswordConfirm('');
-      setHasPassword(true);
-      if (updateAuthUser) {
-        try {
-          updateAuthUser({ providers: getAuthProviders() });
-        } catch {
-          // ignore
-        }
-      }
       loadProfile();
     } catch (err) {
       toast.error(err.message || 'Failed to set password');
     } finally {
       setLinking(false);
-    }
-  };
-
-  const handleLinkGoogle = async () => {
-    setLinkGoogleLoading(true);
-    try {
-      await linkGoogleAccount();
-      toast.success('Google account linked successfully! You can now sign in using Email/Password or Google.');
-      setHasGoogle(true);
-      if (updateAuthUser) {
-        try {
-          updateAuthUser({ providers: getAuthProviders() });
-        } catch {
-          // ignore
-        }
-      }
-      loadProfile();
-    } catch (err) {
-      toast.error(err.message || 'Failed to link Google account');
-    } finally {
-      setLinkGoogleLoading(false);
     }
   };
 
@@ -575,8 +528,8 @@ function ProfileContent() {
                               ? typeof form[key] === 'string'
                                 ? form[key].slice(0, 10)
                                 : form[key] instanceof Date && !isNaN(form[key].getTime())
-                                  ? form[key].toISOString().slice(0, 10)
-                                  : ''
+                                ? form[key].toISOString().slice(0, 10)
+                                : ''
                               : form[key]
                             : ''
                         }
@@ -864,72 +817,31 @@ function ProfileContent() {
                   Account Provider: <span className="font-semibold text-emerald-brand capitalize">{profile?.provider || 'Email'}</span>
                 </p>
 
-                <div className="space-y-6">
-                  {/* Sign-in methods */}
+                <div className="grid md:grid-cols-2 gap-8">
                   <div className="p-5 rounded-2xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
-                    <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-2">Sign-in Methods</h4>
-                    <p className="text-xs text-slate-500 mb-3">
-                      Manage how you sign in. You can use Email/Password, Google, or both.
-                    </p>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between p-3 rounded-xl bg-white/50 dark:bg-black/10 border border-slate-200 dark:border-slate-700">
-                        <div className="flex items-center gap-2 text-xs">
-                          <Mail size={14} className="text-emerald-brand" />
-                          <span className="font-medium text-deep-green dark:text-white">Email / Password</span>
-                        </div>
-                        <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', hasPassword ? 'bg-emerald-brand/10 text-emerald-brand' : 'bg-slate-200 dark:bg-slate-700 text-slate-500')}>
-                          {hasPassword ? 'Linked' : 'Not linked'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-3 rounded-xl bg-white/50 dark:bg-black/10 border border-slate-200 dark:border-slate-700">
-                        <div className="flex items-center gap-2 text-xs">
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
-                            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
-                            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                          </svg>
-                          <span className="font-medium text-deep-green dark:text-white">Google</span>
-                        </div>
-                        {hasGoogle ? (
-                          <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-brand/10 text-emerald-brand">Linked</span>
-                        ) : (
-                          <Button variant="outline" size="sm" onClick={handleLinkGoogle} disabled={linkGoogleLoading}>
-                            {linkGoogleLoading ? 'Linking…' : 'Link Google'}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
+                    <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-3">Change Existing Password</h4>
+                    <form onSubmit={handleChangePassword} className="space-y-4">
+                      <PasswordInput id="current-pw" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Current password" required autoComplete="current-password" />
+                      <PasswordInput id="new-pw" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
+                      <PasswordInput id="confirm-pw" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="Confirm new password" required autoComplete="new-password" />
+                      <Button type="submit" variant="primary" size="sm" disabled={passwordLoading}>
+                        {passwordLoading ? 'Updating…' : 'Update Password'}
+                      </Button>
+                    </form>
                   </div>
 
-                  <div className={cn('grid gap-8', hasPassword ? '' : 'md:grid-cols-2')}>
-                    <div className="p-5 rounded-2xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
-                      <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-3">Change Existing Password</h4>
-                      <form onSubmit={handleChangePassword} className="space-y-4">
-                        <PasswordInput id="current-pw" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Current password" required autoComplete="current-password" />
-                        <PasswordInput id="new-pw" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
-                        <PasswordInput id="confirm-pw" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="Confirm new password" required autoComplete="new-password" />
-                        <Button type="submit" variant="primary" size="sm" disabled={passwordLoading}>
-                          {passwordLoading ? 'Updating…' : 'Update Password'}
-                        </Button>
-                      </form>
-                    </div>
-
-                    {!hasPassword && (
-                      <div className="p-5 rounded-2xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
-                        <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-1">Set Password (Link Account)</h4>
-                        <p className="text-xs text-slate-500 mb-3">
-                          If you registered using Google, set a password to enable Email/Password sign-in.
-                        </p>
-                        <form onSubmit={handleLinkPassword} className="space-y-4">
-                          <PasswordInput id="link-pw" value={linkPasswordVal} onChange={(e) => setLinkPasswordVal(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
-                          <PasswordInput id="link-pw-confirm" value={linkPasswordConfirm} onChange={(e) => setLinkPasswordConfirm(e.target.value)} placeholder="Confirm password" required autoComplete="new-password" />
-                          <Button type="submit" variant="outline" size="sm" disabled={linking}>
-                            {linking ? 'Linking…' : 'Set Password'}
-                          </Button>
-                        </form>
-                      </div>
-                    )}
+                  <div className="p-5 rounded-2xl border border-emerald-brand/10 bg-surface dark:bg-surface-dark">
+                    <h4 className="text-sm font-semibold text-deep-green dark:text-white mb-1">Set Password (Link Account)</h4>
+                    <p className="text-xs text-slate-500 mb-3">
+                      If you registered using Google, set a password to enable Email/Password sign-in.
+                    </p>
+                    <form onSubmit={handleLinkPassword} className="space-y-4">
+                      <PasswordInput id="link-pw" value={linkPasswordVal} onChange={(e) => setLinkPasswordVal(e.target.value)} placeholder="New password" showStrength required autoComplete="new-password" />
+                      <PasswordInput id="link-pw-confirm" value={linkPasswordConfirm} onChange={(e) => setLinkPasswordConfirm(e.target.value)} placeholder="Confirm password" required autoComplete="new-password" />
+                      <Button type="submit" variant="outline" size="sm" disabled={linking}>
+                        {linking ? 'Linking…' : 'Set Password'}
+                      </Button>
+                    </form>
                   </div>
                 </div>
               </div>

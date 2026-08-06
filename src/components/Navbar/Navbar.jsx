@@ -87,11 +87,6 @@ export default function Navbar() {
                     Sign In
                   </Button>
                 </Link>
-                <Link to="/register">
-                  <Button variant={navTransparent ? 'gold' : 'primary'} size="sm">
-                    Sign Up
-                  </Button>
-                </Link>
               </div>
             )}
             <Link to="/contact#booking">
@@ -165,18 +160,11 @@ export default function Navbar() {
                     </Button>
                   </Link>
                 ) : (
-                  <>
-                    <Link to="/login" onClick={() => setMobileOpen(false)}>
-                      <Button variant="outline" size="md" className="w-full">
-                        Sign In
-                      </Button>
-                    </Link>
-                    <Link to="/register" onClick={() => setMobileOpen(false)}>
-                      <Button variant="primary" size="md" className="w-full">
-                        Sign Up
-                      </Button>
-                    </Link>
-                  </>
+                  <Link to="/login" onClick={() => setMobileOpen(false)}>
+                    <Button variant="outline" size="md" className="w-full">
+                      Sign In
+                    </Button>
+                  </Link>
                 )}
                 <Link to="/contact#booking" onClick={() => setMobileOpen(false)}>
                   <Button variant="primary" size="md" className="w-full">

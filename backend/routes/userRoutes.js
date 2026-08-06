@@ -12,6 +12,8 @@ const {
 router.post('/sync', verifyToken, syncUser);
 router.get('/profile', verifyToken, getProfile);
 router.put('/profile', verifyToken, updateProfile);
+router.post('/profile', verifyToken, updateProfile);
+router.patch('/profile', verifyToken, updateProfile);
 router.get('/bookings', verifyToken, getMyBookings);
 router.delete('/account', verifyToken, deleteAccount);
 
